@@ -5,9 +5,10 @@
  * in a Cloudflare D1 (serverless SQLite) database.
  *
  * Endpoints:
- *   POST /api/adsb   — Insert a batch of ADS-B messages
- *   GET  /api/adsb   — Query recent messages (last 5 minutes by default)
- *   GET  /health     — Health check
+ *   POST /api/adsb        — Insert a batch of ADS-B messages
+ *   GET  /api/adsb        — Query recent messages (last 5 minutes by default)
+ *   GET  /health          — Health check
+ *   GET  /api/adsb/latest — Latest position per aircraft (for the map)
  */
 
 export default {
