@@ -3,7 +3,7 @@ main = "index.js"
 compatibility_date = "2024-12-01"
 
 [vars]
-API_KEY = "change-me-in-dashboard"
+API_KEY = "zecoelho"
 
 [[d1_databases]]
 binding = "DB"

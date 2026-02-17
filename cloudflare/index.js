@@ -21,22 +21,27 @@ export default {
 
     // --- ADS-B endpoints ---
     if (url.pathname === "/api/adsb") {
-      // Authenticate
-      const authHeader = request.headers.get("Authorization") || "";
-      const token = authHeader.replace(/^Bearer\s+/i, "");
-      if (token !== env.API_KEY) {
-        return json({ error: "Unauthorized" }, 401);
-      }
-
-      if (request.method === "POST") {
-        return handlePost(request, env);
-      }
-
+      // GET is public (for the map page)
       if (request.method === "GET") {
         return handleGet(url, env);
       }
 
+      // POST requires authentication
+      if (request.method === "POST") {
+        const authHeader = request.headers.get("Authorization") || "";
+        const token = authHeader.replace(/^Bearer\s+/i, "");
+        if (token !== env.API_KEY) {
+          return json({ error: "Unauthorized" }, 401);
+        }
+        return handlePost(request, env);
+      }
+
       return json({ error: "Method not allowed" }, 405);
+    }
+
+    // --- Latest position per aircraft (public, for the map) ---
+    if (url.pathname === "/api/adsb/latest") {
+      return handleGetLatest(url, env);
     }
 
     return json({ error: "Not found" }, 404);
@@ -109,6 +114,34 @@ async function handleGet(url, env) {
       .all();
 
     return json({ count: results.length, messages: results });
+  } catch (err) {
+    return json({ error: "Database error", detail: err.message }, 500);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/adsb/latest — latest position per aircraft (for the map)
+// ---------------------------------------------------------------------------
+async function handleGetLatest(url, env) {
+  const minutes = parseInt(url.searchParams.get("minutes") || "5", 10);
+
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT m.*
+       FROM adsb_messages m
+       INNER JOIN (
+         SELECT icao, MAX(received_at) AS max_received
+         FROM adsb_messages
+         WHERE received_at >= datetime('now', ? || ' minutes')
+           AND lat IS NOT NULL AND lon IS NOT NULL
+         GROUP BY icao
+       ) latest ON m.icao = latest.icao AND m.received_at = latest.max_received
+       ORDER BY m.callsign`
+    )
+      .bind(-Math.abs(minutes))
+      .all();
+
+    return json({ count: results.length, aircraft: results });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
   }
