@@ -64,8 +64,8 @@ async function handlePost(request, env) {
     return json({ error: "'messages' must be a non-empty array" }, 400);
   }
 
-  // Cloudflare D1 supports batched statements
-  const stmts = messages.map((m) =>
+  // --- 1. Insert raw messages into adsb_messages (history) ---
+  const insertStmts = messages.map((m) =>
     env.DB.prepare(
       `INSERT INTO adsb_messages
          (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp)
@@ -84,12 +84,45 @@ async function handlePost(request, env) {
     )
   );
 
-  try {
-    const results = await env.DB.batch(stmts);
-    const inserted = results.reduce(
-      (sum, r) => sum + (r.meta?.changes ?? 0),
-      0
+  // --- 2. Upsert aircraft_latest — merges fields from all message types ---
+  const latestStmts = messages
+    .filter((m) => m.icao)
+    .map((m) =>
+      env.DB.prepare(
+        `INSERT INTO aircraft_latest
+           (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(icao) DO UPDATE SET
+           callsign   = COALESCE(excluded.callsign,   aircraft_latest.callsign),
+           altitude   = COALESCE(excluded.altitude,   aircraft_latest.altitude),
+           lat        = COALESCE(excluded.lat,        aircraft_latest.lat),
+           lon        = COALESCE(excluded.lon,        aircraft_latest.lon),
+           speed      = COALESCE(excluded.speed,      aircraft_latest.speed),
+           heading    = COALESCE(excluded.heading,    aircraft_latest.heading),
+           vrate      = COALESCE(excluded.vrate,      aircraft_latest.vrate),
+           squawk     = COALESCE(excluded.squawk,     aircraft_latest.squawk),
+           timestamp  = excluded.timestamp,
+           updated_at = datetime('now')`
+      ).bind(
+        m.icao,
+        m.callsign ?? null,
+        m.altitude ?? null,
+        m.lat ?? null,
+        m.lon ?? null,
+        m.speed ?? null,
+        m.heading ?? null,
+        m.vrate ?? null,
+        m.squawk ?? null,
+        m.timestamp ?? new Date().toISOString()
+      )
     );
+
+  try {
+    const allStmts = [...insertStmts, ...latestStmts];
+    const results = await env.DB.batch(allStmts);
+    const inserted = results
+      .slice(0, insertStmts.length)
+      .reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
     return json({ inserted, total: messages.length });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
@@ -123,22 +156,24 @@ async function handleGet(url, env) {
 // GET /api/adsb/latest — latest position per aircraft (for the map)
 // ---------------------------------------------------------------------------
 async function handleGetLatest(url, env) {
-  const minutes = parseInt(url.searchParams.get("minutes") || "5", 10);
+  let minutes = parseInt(url.searchParams.get("minutes") || "5", 10);
+  if (isNaN(minutes) || minutes < 1) minutes = 5;
+  if (minutes > 1440) minutes = 1440;
+
+  const limit = Math.min(
+    parseInt(url.searchParams.get("limit") || "500", 10),
+    2000
+  );
 
   try {
     const { results } = await env.DB.prepare(
-      `SELECT m.*
-       FROM adsb_messages m
-       INNER JOIN (
-         SELECT icao, MAX(received_at) AS max_received
-         FROM adsb_messages
-         WHERE received_at >= datetime('now', ? || ' minutes')
-           AND lat IS NOT NULL AND lon IS NOT NULL
-         GROUP BY icao
-       ) latest ON m.icao = latest.icao AND m.received_at = latest.max_received
-       ORDER BY m.callsign`
+      `SELECT * FROM aircraft_latest
+       WHERE updated_at >= datetime('now', ? || ' minutes')
+         AND lat IS NOT NULL
+       ORDER BY callsign IS NULL, callsign
+       LIMIT ?`
     )
-      .bind(-Math.abs(minutes))
+      .bind(-Math.abs(minutes), limit)
       .all();
 
     return json({ count: results.length, aircraft: results });

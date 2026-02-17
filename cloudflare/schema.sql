@@ -18,3 +18,20 @@ CREATE TABLE IF NOT EXISTS adsb_messages (
 CREATE INDEX IF NOT EXISTS idx_adsb_icao      ON adsb_messages (icao);
 CREATE INDEX IF NOT EXISTS idx_adsb_timestamp  ON adsb_messages (timestamp);
 CREATE INDEX IF NOT EXISTS idx_adsb_received   ON adsb_messages (received_at);
+
+-- Latest consolidated state per aircraft (upserted by the worker on each POST)
+CREATE TABLE IF NOT EXISTS aircraft_latest (
+    icao        TEXT PRIMARY KEY,
+    callsign    TEXT,
+    altitude    INTEGER,
+    lat         REAL,
+    lon         REAL,
+    speed       REAL,
+    heading     REAL,
+    vrate       INTEGER,
+    squawk      TEXT,
+    timestamp   TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_latest_updated ON aircraft_latest (updated_at);
