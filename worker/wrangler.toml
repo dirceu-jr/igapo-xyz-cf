@@ -1,0 +1,11 @@
+name = "igapo-xyz"
+main = "index.js"
+compatibility_date = "2024-12-01"
+
+[vars]
+API_KEY = "change-me-in-dashboard"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "igapo-adsb"
+database_id = "032e8db5-c630-4c41-9d67-94b47ca3bb1a"
