@@ -37,8 +37,8 @@ def main():
         # Select specific columns with exact names requested
         airport_data = {
             "name": row.get("name"),
-            "latitude_deg": float(row.get("latitude_deg", 0)),
-            "longitude_deg": float(row.get("longitude_deg", 0)),
+            "lat": float(row.get("latitude_deg", 0)),
+            "lon": float(row.get("longitude_deg", 0)),
             "gps_code": row.get("gps_code") or row.get("ident"), # fallback to ident if gps_code is missing
             "iata_code": iata
         }
