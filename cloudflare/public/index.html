@@ -404,6 +404,9 @@
                 markers[ac.icao].setIcon(icon);
                 markers[ac.icao].setPopupContent(buildPopup(ac));
                 markers[ac.icao].setTooltipContent(ac.callsign || '—');
+                
+                // Append point to history trail if selected
+                appendPath(ac);
             } else {
                 // New aircraft
                 const marker = L.marker([ac.lat, ac.lon], { icon })
@@ -418,6 +421,9 @@
                          fetchHistory(ac.icao);
                     })
                     .addTo(map);
+                
+                // Initialize last position
+                marker._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
                 markers[ac.icao] = marker;
             }
         }
@@ -456,9 +462,9 @@
             const airports = await resp.json();
             
             for (const ap of airports) {
-                if (!ap.latitude_deg || !ap.longitude_deg) continue;
+                if (!ap.lat || !ap.lon) continue;
                 
-                L.circleMarker([ap.latitude_deg, ap.longitude_deg], {
+                L.circleMarker([ap.lat, ap.lon], {
                     radius: 5,
                     color: '#475569',
                     fillColor: '#94a3b8',
@@ -487,44 +493,66 @@
     // Flight Path History
     // -----------------------------------------------------------------------
     let currentPathLayers = [];
+    let selectedIcao = null;
 
     async function fetchHistory(icao) {
         // Clear previous path
         currentPathLayers.forEach(l => map.removeLayer(l));
         currentPathLayers = [];
+        selectedIcao = icao;
 
         try {
-            const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=45`);
+            const resp = await fetch(`https://igapo-xyz.igapo-tech.workers.dev/api/adsb/history?icao=${icao}&minutes=45`);
             if (!resp.ok) return;
             const data = await resp.json();
             
+            if (selectedIcao !== icao) return; // Switched aircraft
+
             if (!data.history || data.history.length < 2) return;
 
-            // Split into segments to color by altitude
+            // Draw full history
             for (let i = 0; i < data.history.length - 1; i++) {
-                const p1 = data.history[i];
-                const p2 = data.history[i+1];
-                
-                // Determine color based on altitude of first point
-                const alt = p1.altitude || 0;
-                let color;
-                if (alt < 10000) color = '#22c55e';
-                else if (alt < 25000) color = '#06b6d4';
-                else if (alt < 35000) color = '#8b5cf6';
-                else color = '#f43f5e';
-
-                const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
-                    color: color,
-                    weight: 3,
-                    opacity: 0.8,
-                    interactive: false
-                }).addTo(map);
-                
-                currentPathLayers.push(segment);
+                drawSegment(data.history[i], data.history[i+1]);
             }
         } catch (err) {
             console.error('History fetch error:', err);
         }
+    }
+
+    function appendPath(ac) {
+        if (selectedIcao !== ac.icao) return;
+
+        // If we have a previous point, draw a segment to the new one
+        // We can approximate the previous point from the last segment, or just
+        // rely on the marker's previous position if we tracked it.
+        // Simplified: The next fetchHistory would fill it, but to do it live:
+        
+        // We need the *last* known position to draw a line to *current* (ac).
+        // Let's store the last position in the marker object or a separate map.
+        const lastPos = markers[ac.icao]._lastPos;
+        if (lastPos) {
+            drawSegment(lastPos, { lat: ac.lat, lon: ac.lon, altitude: ac.altitude });
+        }
+        // Update last pos
+        markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
+    }
+
+    function drawSegment(p1, p2) {
+        const alt = p1.altitude || 0;
+        let color;
+        if (alt < 10000) color = '#22c55e';
+        else if (alt < 25000) color = '#06b6d4';
+        else if (alt < 35000) color = '#8b5cf6';
+        else color = '#f43f5e';
+
+        const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
+            color: color,
+            weight: 3,
+            opacity: 0.8,
+            interactive: false
+        }).addTo(map);
+        
+        currentPathLayers.push(segment);
     }
 
     // -----------------------------------------------------------------------
