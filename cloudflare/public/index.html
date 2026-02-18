@@ -315,7 +315,7 @@
     function createAircraftIcon(heading, altitude) {
         const rotation = heading || 0;
 
-        const svg = `<svg style="transform: rotate(${rotation}deg);" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
+        const svg = `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
 
         return L.divIcon({
             html: svg,
@@ -374,7 +374,7 @@
     // -----------------------------------------------------------------------
     const REFRESH_INTERVAL = 5000; // ms
     // const API_URL = '/api/adsb/latest?minutes=5';
-    const API_URL = 'https://igapo-xyz.igapo-tech.workers.dev/api/adsb/latest?minutes=5';
+    const API_URL = 'https://igapo-xyz.igapo-tech.workers.dev/api/adsb/latest?minutes=50';
 
     async function fetchAircraft() {
         try {
