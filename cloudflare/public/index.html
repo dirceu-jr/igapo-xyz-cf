@@ -414,6 +414,9 @@
                         offset: [0, -20],
                         className: 'aircraft-tooltip'
                     })
+                    .on('click', () => {
+                         fetchHistory(ac.icao);
+                    })
                     .addTo(map);
                 markers[ac.icao] = marker;
             }
@@ -477,6 +480,50 @@
             }
         } catch (err) {
             console.error('Airport fetch error:', err);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Flight Path History
+    // -----------------------------------------------------------------------
+    let currentPathLayers = [];
+
+    async function fetchHistory(icao) {
+        // Clear previous path
+        currentPathLayers.forEach(l => map.removeLayer(l));
+        currentPathLayers = [];
+
+        try {
+            const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=45`);
+            if (!resp.ok) return;
+            const data = await resp.json();
+            
+            if (!data.history || data.history.length < 2) return;
+
+            // Split into segments to color by altitude
+            for (let i = 0; i < data.history.length - 1; i++) {
+                const p1 = data.history[i];
+                const p2 = data.history[i+1];
+                
+                // Determine color based on altitude of first point
+                const alt = p1.altitude || 0;
+                let color;
+                if (alt < 10000) color = '#22c55e';
+                else if (alt < 25000) color = '#06b6d4';
+                else if (alt < 35000) color = '#8b5cf6';
+                else color = '#f43f5e';
+
+                const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
+                    color: color,
+                    weight: 3,
+                    opacity: 0.8,
+                    interactive: false
+                }).addTo(map);
+                
+                currentPathLayers.push(segment);
+            }
+        } catch (err) {
+            console.error('History fetch error:', err);
         }
     }
 

@@ -45,6 +45,11 @@ export default {
       return handleGetLatest(url, env);
     }
 
+    // --- Flight history for a specific aircraft ---
+    if (url.pathname === "/api/adsb/history") {
+      return handleGetHistory(url, env);
+    }
+
     return json({ error: "Not found" }, 404);
   },
 };
@@ -178,6 +183,38 @@ async function handleGetLatest(url, env) {
       .all();
 
     return json({ count: results.length, aircraft: results });
+  } catch (err) {
+    return json({ error: "Database error", detail: err.message }, 500);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/adsb/history — flight path for an aircraft
+// ---------------------------------------------------------------------------
+async function handleGetHistory(url, env) {
+  const icao = url.searchParams.get("icao");
+  if (!icao) {
+    return json({ error: "Missing 'icao' parameter" }, 400);
+  }
+
+  // Default: last 60 minutes
+  let minutes = parseInt(url.searchParams.get("minutes") || "60", 10);
+  if (isNaN(minutes) || minutes < 1) minutes = 60;
+  if (minutes > 1440) minutes = 1440; // max 24h
+
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT lat, lon, altitude, timestamp
+       FROM adsb_messages
+       WHERE icao = ?
+         AND timestamp >= datetime('now', ? || ' minutes')
+         AND lat IS NOT NULL AND lon IS NOT NULL
+       ORDER BY timestamp ASC`
+    )
+      .bind(icao, -Math.abs(minutes))
+      .all();
+
+    return json({ icao, count: results.length, history: results });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
   }
