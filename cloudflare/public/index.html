@@ -234,6 +234,18 @@
         .leaflet-control-attribution a {
             color: #64748b !important;
         }
+        .airport-tooltip {
+            background: rgba(15, 23, 42, 0.9) !important;
+            border: 1px solid rgba(100, 116, 139, 0.3) !important;
+            border-radius: 6px !important;
+            color: #e2e8f0 !important;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3) !important;
+            padding: 4px 8px !important;
+        }
+
+        .leaflet-tooltip-left:before, .leaflet-tooltip-right:before, .leaflet-tooltip-top:before, .leaflet-tooltip-bottom:before {
+            border-top-color: rgba(15, 23, 42, 0.9) !important;
+        }
     </style>
 </head>
 <body>
@@ -414,8 +426,46 @@
     }
 
     // -----------------------------------------------------------------------
+    // Airports
+    // -----------------------------------------------------------------------
+    async function fetchAirports() {
+        try {
+            const resp = await fetch('/airports.json');
+            if (!resp.ok) throw new Error('Failed to load airports');
+            const airports = await resp.json();
+            
+            for (const ap of airports) {
+                if (!ap.latitude_deg || !ap.longitude_deg) continue;
+                
+                L.circleMarker([ap.latitude_deg, ap.longitude_deg], {
+                    radius: 5,
+                    color: '#475569',
+                    fillColor: '#94a3b8',
+                    fillOpacity: 0.6,
+                    weight: 1
+                })
+                .bindTooltip(`
+                    <div style="text-align: center;">
+                        <div style="font-weight: 700; color: #e2e8f0; font-size: 13px;">${ap.iata_code}</div>
+                        <div style="font-size: 11px; color: #cbd5e1;">${ap.name}</div>
+                        <div style="font-size: 10px; color: #64748b; margin-top: 2px;">${ap.gps_code}</div>
+                    </div>
+                `, {
+                    direction: 'top',
+                    className: 'airport-tooltip',
+                    opacity: 1
+                })
+                .addTo(map);
+            }
+        } catch (err) {
+            console.error('Airport fetch error:', err);
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Start
     // -----------------------------------------------------------------------
+    fetchAirports();
     fetchAircraft();
     setInterval(fetchAircraft, REFRESH_INTERVAL);
     </script>
