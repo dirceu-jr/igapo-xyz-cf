@@ -437,6 +437,12 @@
             if (!seen.has(icao)) {
                 map.removeLayer(markers[icao]);
                 delete markers[icao];
+
+                if (selectedIcao === icao) {
+                    currentPathLayers.forEach(l => map.removeLayer(l));
+                    currentPathLayers = [];
+                    selectedIcao = null;
+                }
             }
         }
     }
