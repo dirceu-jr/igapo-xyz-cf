@@ -243,6 +243,17 @@
             padding: 4px 8px !important;
         }
 
+        .aircraft-tooltip {
+            background: rgba(15, 23, 42, 0.9) !important;
+            border: 1px solid rgba(100, 116, 139, 0.3) !important;
+            border-radius: 4px !important;
+            color: #e2e8f0 !important;
+            font-weight: 700;
+            font-size: 13px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3) !important;
+            padding: 2px 6px !important;
+        }
+
         .leaflet-tooltip-left:before, .leaflet-tooltip-right:before, .leaflet-tooltip-top:before, .leaflet-tooltip-bottom:before {
             border-top-color: rgba(15, 23, 42, 0.9) !important;
         }
@@ -392,10 +403,17 @@
                 markers[ac.icao].setLatLng([ac.lat, ac.lon]);
                 markers[ac.icao].setIcon(icon);
                 markers[ac.icao].setPopupContent(buildPopup(ac));
+                markers[ac.icao].setTooltipContent(ac.callsign || '—');
             } else {
                 // New aircraft
                 const marker = L.marker([ac.lat, ac.lon], { icon })
                     .bindPopup(buildPopup(ac), { maxWidth: 240 })
+                    .bindTooltip(ac.callsign || '—', {
+                        permanent: false,
+                        direction: 'top',
+                        offset: [0, -20],
+                        className: 'aircraft-tooltip'
+                    })
                     .addTo(map);
                 markers[ac.icao] = marker;
             }
