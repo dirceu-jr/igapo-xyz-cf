@@ -505,6 +505,12 @@
     let currentPathLayers = [];
     let selectedIcao = null;
 
+    map.on('click', () => {
+        currentPathLayers.forEach(l => map.removeLayer(l));
+        currentPathLayers = [];
+        selectedIcao = null;
+    });
+
     async function fetchHistory(icao) {
         // Clear previous path
         currentPathLayers.forEach(l => map.removeLayer(l));
@@ -550,10 +556,13 @@
     function drawSegment(p1, p2) {
         const alt = p1.altitude || 0;
         let color;
-        if (alt < 10000) color = '#22c55e';
-        else if (alt < 25000) color = '#06b6d4';
-        else if (alt < 35000) color = '#8b5cf6';
-        else color = '#f43f5e';
+        
+        // precise altitude coloring
+        if (alt < 2000) color = '#f1f5f9';       // White (Ground/Very Low)
+        else if (alt < 10000) color = '#22c55e'; // Green (Low)
+        else if (alt < 25000) color = '#3b82f6'; // Blue (Mid)
+        else if (alt < 40000) color = '#8b5cf6'; // Violet (High)
+        else color = '#ef4444';                  // Red (Very High > 40k)
 
         const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
             color: color,
