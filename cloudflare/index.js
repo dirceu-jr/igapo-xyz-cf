@@ -22,10 +22,6 @@ export default {
 
     // --- ADS-B endpoints ---
     if (url.pathname === "/api/adsb") {
-      // GET is public (for the map page)
-      if (request.method === "GET") {
-        return handleGet(url, env);
-      }
 
       // POST requires authentication
       if (request.method === "POST") {
@@ -130,29 +126,6 @@ async function handlePost(request, env) {
       .slice(0, insertStmts.length)
       .reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
     return json({ inserted, total: messages.length });
-  } catch (err) {
-    return json({ error: "Database error", detail: err.message }, 500);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// GET /api/adsb — query recent messages
-// ---------------------------------------------------------------------------
-async function handleGet(url, env) {
-  const minutes = parseInt(url.searchParams.get("minutes") || "5", 10);
-  const limit = Math.min(parseInt(url.searchParams.get("limit") || "500", 10), 5000);
-
-  try {
-    const { results } = await env.DB.prepare(
-      `SELECT * FROM adsb_messages
-       WHERE received_at >= datetime('now', ? || ' minutes')
-       ORDER BY received_at DESC
-       LIMIT ?`
-    )
-      .bind(-Math.abs(minutes), limit)
-      .all();
-
-    return json({ count: results.length, messages: results });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
   }
