@@ -57,30 +57,19 @@ log = logging.getLogger("adsb_reader")
 # <speed>,<heading>,<lat>,<lon>,<vrate>,<squawk>,<alert>,<emergency>,
 # <spi>,<on_ground>
 
-SBS_FIELD_NAMES = [
-    "message_type",      # 0  — always "MSG"
-    "transmission_type", # 1  — 1-8
-    "session_id",        # 2
-    "aircraft_id",       # 3
-    "icao",              # 4
-    "flight_id",         # 5
-    "date_generated",    # 6
-    "time_generated",    # 7
-    "date_logged",       # 8
-    "time_logged",       # 9
-    "callsign",          # 10
-    "altitude",          # 11
-    "speed",             # 12
-    "heading",           # 13
-    "lat",               # 14
-    "lon",               # 15
-    "vrate",             # 16
-    "squawk",            # 17
-    "alert",             # 18
-    "emergency",         # 19
-    "spi",               # 20
-    "on_ground",         # 21
-]
+
+def _safe_float(val: str) -> Optional[float]:
+    try:
+        return float(val) if val.strip() else None
+    except ValueError:
+        return None
+
+
+def _safe_int(val: str) -> Optional[int]:
+    try:
+        return int(val) if val.strip() else None
+    except ValueError:
+        return None
 
 
 def parse_sbs_line(line: str) -> Optional[dict]:
@@ -98,28 +87,20 @@ def parse_sbs_line(line: str) -> Optional[dict]:
     if not icao:
         return None
 
-    def safe_float(val: str) -> Optional[float]:
-        try:
-            return float(val) if val.strip() else None
-        except ValueError:
-            return None
-
-    def safe_int(val: str) -> Optional[int]:
-        try:
-            return int(val) if val.strip() else None
-        except ValueError:
-            return None
-
-    # Build timestamp from generated date/time if available
+    # Build timestamp from generated date/time if available.
+    # dump1090 emits timestamps in the local timezone of the host machine,
+    # so we use astimezone(timezone.utc) to convert to UTC.
     timestamp = datetime.now(timezone.utc).isoformat()
     date_str = parts[6].strip()
     time_str = parts[7].strip()
     if date_str and time_str:
         try:
+            local_dt = datetime.strptime(
+                f"{date_str} {time_str}", "%Y/%m/%d %H:%M:%S.%f"
+            )
+            # Interpret as local time, then convert to UTC
             timestamp = (
-                datetime.strptime(f"{date_str} {time_str}", "%Y/%m/%d %H:%M:%S.%f")
-                .replace(tzinfo=timezone.utc)
-                .isoformat()
+                local_dt.astimezone(timezone.utc).isoformat()
             )
         except ValueError:
             pass  # keep the default "now"
@@ -127,12 +108,12 @@ def parse_sbs_line(line: str) -> Optional[dict]:
     return {
         "icao": icao,
         "callsign": parts[10].strip() or None,
-        "altitude": safe_int(parts[11]),
-        "lat": safe_float(parts[14]),
-        "lon": safe_float(parts[15]),
-        "speed": safe_float(parts[12]),
-        "heading": safe_float(parts[13]),
-        "vrate": safe_int(parts[16]),
+        "altitude": _safe_int(parts[11]),
+        "lat": _safe_float(parts[14]),
+        "lon": _safe_float(parts[15]),
+        "speed": _safe_float(parts[12]),
+        "heading": _safe_float(parts[13]),
+        "vrate": _safe_int(parts[16]),
         "squawk": parts[17].strip() or None,
         "timestamp": timestamp,
     }
@@ -207,6 +188,7 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
     """Connect to dump1090 SBS output and process messages in batches."""
     batch: list[dict] = []
     last_flush = time.monotonic()
+    reconnect_attempts = 0
 
     while True:
         try:
@@ -248,13 +230,23 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
                         last_flush = now
 
         except (ConnectionRefusedError, OSError) as exc:
-            log.warning("Connection to dump1090 failed: %s — retrying in 5s", exc)
-            time.sleep(5)
+            reconnect_delay = min(BASE_DELAY * (2 ** reconnect_attempts) + random.uniform(0, 1), 60)
+            reconnect_attempts += 1
+            log.warning(
+                "Connection to dump1090 failed: %s — retrying in %.0fs",
+                exc, reconnect_delay,
+            )
+            time.sleep(reconnect_delay)
+            continue
         except KeyboardInterrupt:
             log.info("Interrupted — flushing remaining %d messages", len(batch))
             if batch:
                 upload_batch(batch, dry_run=dry_run)
+                batch.clear()
             break
+
+        # Reset backoff on successful connection
+        reconnect_attempts = 0
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +294,7 @@ def generate_simulated_aircraft(n: int = 8) -> list[dict]:
         lon = origin[2] + t * (dest[2] - origin[2]) + random.gauss(0, 0.5)
 
         aircraft.append({
-            "icao": f"{random.randint(0xE00000, 0xE0FFFF):06X}",  # Brazilian ICAO range
+            "icao": f"{random.randint(0xE40000, 0xE7FFFF):06X}",  # Brazilian ICAO range
             "callsign": f"{airline_code}{flight_num}",
             "altitude": random.randint(10000, 41000),
             "lat": round(lat, 4),
