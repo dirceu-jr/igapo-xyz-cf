@@ -520,7 +520,7 @@
         selectedIcao = icao;
 
         try {
-            const resp = await fetch(`https://igapo-xyz.igapo-tech.workers.dev/api/adsb/history?icao=${icao}&minutes=1440`);
+            const resp = await fetch(`https://igapo-xyz.igapo-tech.workers.dev/api/adsb/history?icao=${icao}&minutes=120`);
             if (!resp.ok) return;
             const data = await resp.json();
             
