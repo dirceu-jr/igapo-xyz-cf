@@ -73,7 +73,7 @@ async function handlePost(request, env) {
   // --- 1. Insert raw messages into adsb_messages (history) ---
   const insertStmts = messages.map((m) =>
     env.DB.prepare(
-      `INSERT INTO adsb_messages
+      `INSERT OR IGNORE INTO adsb_messages
          (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(

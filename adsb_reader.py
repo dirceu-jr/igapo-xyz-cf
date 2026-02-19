@@ -90,7 +90,9 @@ def parse_sbs_line(line: str) -> Optional[dict]:
     # Build timestamp from generated date/time if available.
     # dump1090 emits timestamps in the local timezone of the host machine,
     # so we use astimezone(timezone.utc) to convert to UTC.
-    timestamp = datetime.now(timezone.utc).isoformat()
+    # Truncated to second precision — enables deduplication across multiple
+    # receiving stations via the UNIQUE(icao, timestamp) constraint.
+    ts = datetime.now(timezone.utc).replace(microsecond=0)
     date_str = parts[6].strip()
     time_str = parts[7].strip()
     if date_str and time_str:
@@ -98,12 +100,11 @@ def parse_sbs_line(line: str) -> Optional[dict]:
             local_dt = datetime.strptime(
                 f"{date_str} {time_str}", "%Y/%m/%d %H:%M:%S.%f"
             )
-            # Interpret as local time, then convert to UTC
-            timestamp = (
-                local_dt.astimezone(timezone.utc).isoformat()
-            )
+            # Interpret as local time, convert to UTC, truncate to second
+            ts = local_dt.astimezone(timezone.utc).replace(microsecond=0)
         except ValueError:
             pass  # keep the default "now"
+    timestamp = ts.isoformat()
 
     return {
         "icao": icao,
