@@ -15,6 +15,17 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // --- CORS Preflight ---
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        },
+      });
+    }
+
     // --- Health check ---
     if (url.pathname === "/health") {
       return json({ status: "ok" });
@@ -104,7 +115,8 @@ async function handlePost(request, env) {
            vrate      = COALESCE(excluded.vrate,      aircraft_latest.vrate),
            squawk     = COALESCE(excluded.squawk,     aircraft_latest.squawk),
            timestamp  = excluded.timestamp,
-           updated_at = datetime('now')`
+           updated_at = datetime('now')
+         WHERE excluded.timestamp >= aircraft_latest.timestamp`
       ).bind(
         m.icao,
         m.callsign ?? null,
@@ -121,10 +133,24 @@ async function handlePost(request, env) {
 
   try {
     const allStmts = [...insertStmts, ...latestStmts];
-    const results = await env.DB.batch(allStmts);
-    const inserted = results
-      .slice(0, insertStmts.length)
-      .reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
+    let inserted = 0;
+
+    // Cloudflare D1 has limits on batch lengths. We chunk them (e.g., 100 max) to ensure
+    // large batched payloads from Python reader don't crash the Worker runtime.
+    const chunkSize = 100;
+    for (let i = 0; i < allStmts.length; i += chunkSize) {
+      const chunk = allStmts.slice(i, i + chunkSize);
+      const results = await env.DB.batch(chunk);
+
+      // Only count changes corresponding to the original insertStmts
+      for (let j = 0; j < results.length; j++) {
+        const globalIndex = i + j;
+        if (globalIndex < insertStmts.length) {
+          inserted += results[j].meta?.changes ?? 0;
+        }
+      }
+    }
+
     return json({ inserted, total: messages.length });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
@@ -147,12 +173,12 @@ async function handleGetLatest(url, env) {
   try {
     const { results } = await env.DB.prepare(
       `SELECT * FROM aircraft_latest
-       WHERE updated_at >= datetime('now', ? || ' minutes')
+       WHERE updated_at >= datetime('now', ?)
          AND lat IS NOT NULL
        ORDER BY callsign IS NULL, callsign
        LIMIT ?`
     )
-      .bind(-Math.abs(minutes), limit)
+      .bind(`-${Math.abs(minutes)} minutes`, limit)
       .all();
 
     return json({ count: results.length, aircraft: results });
@@ -180,11 +206,12 @@ async function handleGetHistory(url, env) {
       `SELECT lat, lon, altitude, timestamp
        FROM adsb_messages
        WHERE icao = ?
-         AND timestamp >= datetime('now', ? || ' minutes')
+         AND timestamp >= datetime('now', ?)
          AND lat IS NOT NULL AND lon IS NOT NULL
-       ORDER BY timestamp ASC`
+       ORDER BY timestamp ASC
+       LIMIT 10000`
     )
-      .bind(icao, -Math.abs(minutes))
+      .bind(icao, `-${Math.abs(minutes)} minutes`)
       .all();
 
     return json({ icao, count: results.length, history: results });
