@@ -189,7 +189,23 @@ async function handleGetHistory(url, env) {
       .bind(icao, `-${Math.abs(minutes)} minutes`)
       .all();
 
-    return json({ icao, count: results.length, history: results });
+    // Filter points to only include the latest continuous trip
+    const GAP_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes
+    let startIndex = 0;
+
+    for (let i = 1; i < results.length; i++) {
+      const prevTime = new Date(results[i - 1].timestamp).getTime();
+      const currTime = new Date(results[i].timestamp).getTime();
+      
+      if (currTime - prevTime > GAP_THRESHOLD_MS) {
+        // Found a large gap, assume the new trip starts here
+        startIndex = i;
+      }
+    }
+
+    const history = results.slice(startIndex);
+
+    return json({ icao, count: history.length, history: history });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
   }
