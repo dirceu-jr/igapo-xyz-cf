@@ -15,17 +15,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // --- CORS Preflight ---
-    if (request.method === "OPTIONS") {
-      return new Response(null, {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Authorization, Content-Type",
-        },
-      });
-    }
-
     // --- Health check ---
     if (url.pathname === "/health") {
       return json({ status: "ok" });
@@ -133,24 +122,10 @@ async function handlePost(request, env) {
 
   try {
     const allStmts = [...insertStmts, ...latestStmts];
-    let inserted = 0;
-
-    // Cloudflare D1 has limits on batch lengths. We chunk them (e.g., 100 max) to ensure
-    // large batched payloads from Python reader don't crash the Worker runtime.
-    const chunkSize = 100;
-    for (let i = 0; i < allStmts.length; i += chunkSize) {
-      const chunk = allStmts.slice(i, i + chunkSize);
-      const results = await env.DB.batch(chunk);
-
-      // Only count changes corresponding to the original insertStmts
-      for (let j = 0; j < results.length; j++) {
-        const globalIndex = i + j;
-        if (globalIndex < insertStmts.length) {
-          inserted += results[j].meta?.changes ?? 0;
-        }
-      }
-    }
-
+    const results = await env.DB.batch(allStmts);
+    const inserted = results
+      .slice(0, insertStmts.length)
+      .reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
     return json({ inserted, total: messages.length });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
