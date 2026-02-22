@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Igapó XYZ - Flight Paths Archive</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        body, html {
+            margin: 0; padding: 0; height: 100%; width: 100%; 
+            font-family: 'Inter', sans-serif; 
+            background: #111; color: #eee; 
+            overflow: hidden;
+        }
+        
+        #map {
+            height: 100%; width: 100%; 
+            position: absolute; top: 0; left: 0; z-index: 1;
+            background: #000;
+        }
+        
+        #ui-layer {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: rgba(18, 18, 20, 0.85);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 24px 32px;
+            border-radius: 20px;
+            width: 80%;
+            max-width: 900px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            transition: opacity 0.3s;
+        }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+
+        .playback-btns { 
+            display: flex; 
+            gap: 12px; 
+            align-items: center; 
+        }
+        
+        button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            cursor: pointer;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        
+        button:hover { 
+            background: rgba(255, 255, 255, 0.2); 
+            transform: translateY(-1px);
+        }
+        
+        button.play-pause { 
+            width: 90px; 
+            background: #00e5ff; 
+            color: #000; 
+            border-color: #00e5ff; 
+            box-shadow: 0 0 15px rgba(0, 229, 255, 0.4);
+        }
+        
+        button.play-pause:hover { 
+            background: #1affff; 
+            box-shadow: 0 0 20px rgba(0, 229, 255, 0.6);
+        }
+
+        select {
+            background: rgba(255,255,255,0.05); 
+            color: #fff; 
+            border: 1px solid rgba(255,255,255,0.2); 
+            border-radius: 10px; 
+            padding: 9px 12px;
+            font-family: inherit;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+        }
+
+        select option {
+            background: #222;
+        }
+
+        .time-display { 
+            font-variant-numeric: tabular-nums; 
+            font-size: 1.4em; 
+            font-weight: 700; 
+            letter-spacing: 1px;
+            color: #fff;
+            text-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+        
+        .timeline { 
+            width: 100%; 
+            display: flex; 
+            align-items: center; 
+            gap: 15px; 
+        }
+        
+        input[type="range"] {
+            flex-grow: 1;
+            accent-color: #00e5ff;
+            height: 8px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        #loading {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #111;
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 25px;
+        }
+        
+        #loading-text {
+            font-size: 1.2em;
+            color: #aaa;
+            text-align: center;
+            line-height: 1.6;
+        }
+
+        .spinner {
+            width: 50px; height: 50px;
+            border: 4px solid rgba(0, 229, 255, 0.1);
+            border-top-color: #00e5ff;
+            border-radius: 50%;
+            animation: spin 1s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+        }
+        
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* Custom Layer Info Box */
+        .info-box {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(18, 18, 20, 0.85);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 15px 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            pointer-events: none;
+        }
+        
+        .info-box h2 {
+            margin: 0 0 5px 0;
+            font-size: 1.1em;
+            color: #00e5ff;
+        }
+        
+        .info-box p {
+            margin: 0;
+            font-size: 0.9em;
+            color: #aaa;
+        }
+
+        /* Custom Marker */
+        .plane-icon {
+            font-size: 28px;
+            line-height: 28px;
+            text-align: center;
+            transform-origin: center;
+            transition: opacity 0.2s;
+        }
+    </style>
+</head>
+<body>
+
+<div id="loading">
+    <div class="spinner"></div>
+    <div id="loading-text">Downloading database.sql (24MB)...<br><span style="font-size: 0.8em; opacity: 0.7;">This may take a moment depending on the local server speed.</span></div>
+</div>
+
+<div id="map"></div>
+
+<div class="info-box" style="display: none;" id="info-box">
+    <h2>Igapó XYZ</h2>
+    <p>Historical ADS-B Playback</p>
+    <div id="live-stats" style="margin-top: 10px; font-variant-numeric: tabular-nums; font-weight: 600; color: #fff;">0 active aircraft</div>
+</div>
+
+<div id="ui-layer" style="display: none;">
+    <div class="timeline">
+        <span id="start-time-lbl" style="font-size: 0.85em; opacity: 0.7; font-variant-numeric: tabular-nums;">00:00:00</span>
+        <input type="range" id="scrubber" min="0" max="1000" value="0">
+        <span id="end-time-lbl" style="font-size: 0.85em; opacity: 0.7; font-variant-numeric: tabular-nums;">00:00:00</span>
+    </div>
+    <div class="controls">
+        <div class="playback-btns">
+            <button id="btn-play-pause" class="play-pause">Pause</button>
+            <select id="speed-sel">
+                <option value="1">1x (Realtime)</option>
+                <option value="10">10x Speed</option>
+                <option value="30" selected>30x Speed</option>
+                <option value="60">60x Speed</option>
+                <option value="300">300x Speed</option>
+            </select>
+            <button id="btn-jump" style="padding: 10px 15px;" title="Recenter Map">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display: block;">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7zm-1-10h2v4h-2zm0 6h2v2h-2z"/>
+                </svg>
+            </button>
+        </div>
+        <div class="time-display" id="current-time-display">--:--:--</div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+    // Initialize map
+    const map = L.map('map', {
+        zoomControl: false, 
+        attributionControl: false
+    }).setView([-25.4, -49.2], 8); // Centered around Curitiba based on the dataset
+    
+    // Add custom attribution control position
+    // L.control.attribution({position: 'bottomright'}).addTo(map);
+
+    // CartoDB Dark Matter Base Map
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 20
+    }).addTo(map);
+
+    let events = [];
+    let aircraftData = {}; 
+    let simTime = 0;
+    let startTime = 0;
+    let endTime = 0;
+    let currentEventIndex = 0;
+    
+    let isPlaying = true;
+    let speed = 30; // 30x realtime
+    let lastFrameTime = performance.now();
+    
+    const scrubber = document.getElementById('scrubber');
+    const timeDisplay = document.getElementById('current-time-display');
+    const statsDisplay = document.getElementById('live-stats');
+
+    // Smooth airplane SVG icon
+    const planeSvg = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%"><path d="M21,16v-2l-8-5V3.5c0-0.83-0.67-1.5-1.5-1.5S10,2.67,10,3.5V9l-8,5v2l8-2.5V19l-2,1.5V22l3.5-1l3.5,1v-1.5L13,19v-5.5L21,16z"/></svg>`;
+
+    // Computes heading from point A to point B
+    function calculateHeading(lat1, lon1, lat2, lon2) {
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        lat1 = lat1 * Math.PI / 180;
+        lat2 = lat2 * Math.PI / 180;
+        const y = Math.sin(dLon) * Math.cos(lat2);
+        const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+        let brng = Math.atan2(y, x) * 180 / Math.PI;
+        return (brng + 360) % 360;
+    }
+
+    // Altitude color mapping (cool neon colors based on flight levels)
+    function getAltitudeColor(alt) {
+        if (!alt) return '#00e5ff'; // default cyan
+        if (alt < 10000) return '#00ffaa'; // mint
+        if (alt < 20000) return '#00e5ff'; // cyan
+        if (alt < 30000) return '#4488ff'; // blue
+        if (alt < 40000) return '#b244ff'; // purple
+        return '#ff44aa'; // pink
+    }
+
+    function updateScrubber() {
+        if (endTime === startTime) return;
+        scrubber.value = ((simTime - startTime) / (endTime - startTime)) * 1000;
+    }
+
+    function formatTime(ms) {
+        const d = new Date(ms);
+        return d.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
+    }
+
+    // Parse SQL dump quickly using string splitting
+    function parseDB(text) {
+        const lines = text.split('\n');
+        document.getElementById('loading-text').innerText = "Parsing historical data...";
+        
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (!line.startsWith('INSERT')) continue;
+            
+            try {
+                const valuesStr = line.substring(line.indexOf('VALUES(') + 7, line.lastIndexOf(')'));
+                const parts = valuesStr.split(',');
+                
+                if (parts[4] === 'NULL' || parts[5] === 'NULL') continue; // Skip events without coordinates
+                
+                const icao = parts[1].replace(/'/g, '');
+                const alt = parts[3] === 'NULL' ? null : parseInt(parts[3]);
+                const lat = parseFloat(parts[4]);
+                const lon = parseFloat(parts[5]);
+                const timestamp = parts[10].replace(/'/g, '');
+                const time = new Date(timestamp).getTime();
+                
+                events.push({ time, icao, lat, lon, alt });
+            } catch (err) {
+                // Ignore malformed rows gracefully
+            }
+        }
+        
+        events.sort((a, b) => a.time - b.time);
+        
+        if (events.length > 0) {
+            startTime = events[0].time;
+            endTime = events[events.length - 1].time;
+            simTime = startTime;
+            document.getElementById('start-time-lbl').innerText = formatTime(startTime).split(' ')[1];
+            document.getElementById('end-time-lbl').innerText = formatTime(endTime).split(' ')[1];
+            
+            // Auto-center map on first known position
+            map.panTo([events[0].lat, events[0].lon]);
+        } else {
+            document.getElementById('loading-text').innerHTML = "No valid coordinates found in the file.<br>Please ensure adsb_messages table contains lat/lon records.";
+            return false;
+        }
+        return true;
+    }
+
+    // Load local file
+    async function loadData() {
+        try {
+            const response = await fetch('database.sql');
+            if (!response.ok) throw new Error("Could not fetch database.sql. Status: " + response.status);
+            
+            const text = await response.text();
+            
+            // Use timeout to let the UI update its parsing state
+            setTimeout(() => {
+                if (parseDB(text)) {
+                    document.getElementById('loading').style.opacity = '0';
+                    setTimeout(() => {
+                        document.getElementById('loading').style.display = 'none';
+                        document.getElementById('ui-layer').style.display = 'flex';
+                        document.getElementById('info-box').style.display = 'block';
+                        lastFrameTime = performance.now();
+                        requestAnimationFrame(animate);
+                    }, 500);
+                }
+            }, 50);
+            
+        } catch (e) {
+            document.getElementById('loading-text').innerHTML = `
+                <div style="color: #ff4444; margin-bottom: 20px;">Could not load database.sql</div>
+                <div style="font-size: 0.9em;">
+                    Browsers block reading local files (CORS) when opening HTML files directly.<br><br>
+                    <strong>Please serve this directory using a local web server:</strong><br>
+                    <code style="display:inline-block; background:rgba(255,255,255,0.1); padding: 10px; border-radius: 8px; margin: 15px 0;">python3 -m http.server 8000</code><br>
+                    Then navigate to:<br>
+                    <a href="http://localhost:8000/animation.html" style="color:#00e5ff; font-weight:bold; text-decoration: none;">http://localhost:8000/animation.html</a>
+                </div>
+            `;
+            const spinner = document.querySelector('.spinner');
+            if(spinner) spinner.style.display = 'none';
+        }
+    }
+
+    // Force reconstruct state when scrubbing timeline
+    function buildStateAt(time) {
+        // Clear all visuals
+        for (let k in aircraftData) {
+            if (aircraftData[k].marker) map.removeLayer(aircraftData[k].marker);
+            if (aircraftData[k].polyline) map.removeLayer(aircraftData[k].polyline);
+        }
+        aircraftData = {};
+        
+        currentEventIndex = 0;
+        
+        // Fast-forward to the exact time
+        while(currentEventIndex < events.length && events[currentEventIndex].time <= time) {
+             const ev = events[currentEventIndex];
+             if (!aircraftData[ev.icao]) {
+                 aircraftData[ev.icao] = { path: [], alt: null };
+             }
+             const ac = aircraftData[ev.icao];
+             
+             // Handle massive jumps (e.g. 15 min gaps split trips)
+             if (ac.lastTime && ev.time - ac.lastTime > 15 * 60 * 1000) {
+                 ac.path = []; // Reset trail
+             }
+             
+             ac.lat = ev.lat;
+             ac.lon = ev.lon;
+             ac.alt = ev.alt;
+             ac.lastTime = ev.time;
+             ac.path.push([ev.lat, ev.lon]);
+             
+             currentEventIndex++;
+        }
+        
+        // Re-draw visible items
+        for (let icao in aircraftData) {
+            const ac = aircraftData[icao];
+            if (time - ac.lastTime > 1 * 60 * 1000) {
+                // Plane stale for over 1 min, drop it
+                delete aircraftData[icao];
+            } else {
+                let heading = 0;
+                if (ac.path.length >= 2) {
+                    const p1 = ac.path[ac.path.length - 2];
+                    const p2 = ac.path[ac.path.length - 1];
+                    heading = calculateHeading(p1[0], p1[1], p2[0], p2[1]);
+                }
+                const color = getAltitudeColor(ac.alt);
+                
+                const iconHtml = `<div class="plane-icon" style="transform: rotate(${heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
+                const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+                
+                ac.marker = L.marker([ac.lat, ac.lon], {icon}).addTo(map);
+                ac.polyline = L.polyline(ac.path, { color: color, weight: 3, opacity: 0.6 }).addTo(map);
+            }
+        }
+    }
+
+    // Main render loop
+    function animate(now) {
+        const dt = now - lastFrameTime; // Realworld ms since last frame
+        lastFrameTime = now;
+        
+        if (isPlaying) {
+            // Speed = multiplier for time passing
+            simTime += dt * speed;
+            
+            if (simTime > endTime) {
+                simTime = endTime;
+                isPlaying = false;
+                document.getElementById('btn-play-pause').innerText = 'Play';
+            }
+            
+            // Apply events up to current simTime
+            while (currentEventIndex < events.length && events[currentEventIndex].time <= simTime) {
+                const ev = events[currentEventIndex];
+                
+                if (!aircraftData[ev.icao]) {
+                    aircraftData[ev.icao] = { path: [], lastTime: ev.time, marker: null, polyline: null };
+                }
+                const ac = aircraftData[ev.icao];
+                
+                // Clear trail if it's a new flight segment (15. min gap)
+                if (ac.lastTime && ev.time - ac.lastTime > 15 * 60 * 1000) {
+                    ac.path = [];
+                }
+                
+                let heading = 0;
+                if (ac.path.length > 0) {
+                    const p1 = ac.path[ac.path.length - 1];
+                    heading = calculateHeading(p1[0], p1[1], ev.lat, ev.lon);
+                }
+                
+                ac.lat = ev.lat;
+                ac.lon = ev.lon;
+                ac.alt = ev.alt;
+                ac.lastTime = ev.time;
+                ac.path.push([ev.lat, ev.lon]);
+                
+                const color = getAltitudeColor(ac.alt);
+                const iconHtml = `<div class="plane-icon" style="transform: rotate(${heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
+                const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+                
+                if (!ac.marker) {
+                    ac.marker = L.marker([ev.lat, ev.lon], {icon}).addTo(map);
+                    ac.polyline = L.polyline(ac.path, { color: color, weight: 3, opacity: 0.6 }).addTo(map);
+                } else {
+                    ac.marker.setLatLng([ev.lat, ev.lon]);
+                    ac.marker.setIcon(icon);
+                    
+                    ac.polyline.setLatLngs(ac.path);
+                    ac.polyline.setStyle({color: color});
+                }
+                
+                currentEventIndex++;
+            }
+            
+            // Clean up and fading
+            let activeCount = 0;
+            for (let icao in aircraftData) {
+                const ac = aircraftData[icao];
+                const age = simTime - ac.lastTime;
+                
+                if (age > 1 * 60 * 1000) { 
+                    // Remove if older than 1 min
+                    if (ac.marker) map.removeLayer(ac.marker);
+                    if (ac.polyline) map.removeLayer(ac.polyline);
+                    delete aircraftData[icao];
+                } else {
+                    activeCount++;
+                    // Fade out transparency over the 1 minute
+                    const opacity = Math.max(0.1, 1 - (age / (1 * 60 * 1000)));
+                    if (ac.marker) ac.marker.setOpacity(opacity);
+                    if (ac.polyline) ac.polyline.setStyle({opacity: opacity * 0.6});
+                }
+            }
+            statsDisplay.innerText = `${activeCount} active aircraft`;
+            
+            // IF zero planes are active onscreen, dynamically skip to the next event time
+            if (activeCount === 0 && currentEventIndex < events.length) {
+                // Jump time forward to the next known event immediately
+                simTime = events[currentEventIndex].time;
+                // Update scrubber so the UI jumps smoothly
+                updateScrubber();
+            }
+            
+            updateScrubber();
+            timeDisplay.innerText = formatTime(simTime);
+        }
+        
+        requestAnimationFrame(animate);
+    }
+
+    // UI Events
+    document.getElementById('btn-play-pause').addEventListener('click', (e) => {
+        isPlaying = !isPlaying;
+        e.target.innerText = isPlaying ? 'Pause' : 'Play';
+        if (isPlaying) {
+            lastFrameTime = performance.now();
+            if (simTime >= endTime) {
+                simTime = startTime;
+                buildStateAt(simTime);
+            }
+        }
+    });
+
+    document.getElementById('speed-sel').addEventListener('change', (e) => {
+        speed = parseInt(e.target.value);
+    });
+    
+    document.getElementById('btn-jump').addEventListener('click', () => {
+        // Pan back to the center of active items or initial view
+        const bounds = L.latLngBounds();
+        let hasActive = false;
+        for (let k in aircraftData) {
+            bounds.extend([aircraftData[k].lat, aircraftData[k].lon]);
+            hasActive = true;
+        }
+        if (hasActive) {
+            map.flyToBounds(bounds, {padding: [50, 50], maxZoom: 10, duration: 1});
+        }
+    });
+
+    scrubber.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value); 
+        const t = startTime + (val / 1000) * (endTime - startTime);
+        buildStateAt(t);
+        simTime = t;
+        timeDisplay.innerText = formatTime(simTime);
+    });
+
+    // Start
+    loadData();
+
+</script>
+</body>
+</html>

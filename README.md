@@ -18,7 +18,7 @@ A project to create an brazilian ADS-B monitoring system using RTL-SDR, Raspberr
 - [x] Quite mode or better log configuration in Pi;
 - [x] Post tabnews;
 - [x] Known when airplane started another trip (not display full history);
-- [ ] Raspberry Pi reconnect to WiFi;
+- [x] Animation with flights history;
 - [ ] Flight plan (API - https://sas.anac.gov.br/sas/siros_api/voos?dataReferencia=21022026);
 - [ ] JSON/gRPC;
 - [ ] ClickHouse/Cassandra;
