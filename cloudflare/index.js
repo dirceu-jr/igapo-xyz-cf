@@ -67,7 +67,10 @@ async function handlePost(request, env) {
   }
 
   // --- 1. Insert raw messages into adsb_messages (history) ---
-  const insertStmts = messages.map((m) =>
+  // Only insert messages with lat and lon
+  const insertStmts = messages
+    .filter((m) => m.lat != null && m.lon != null)
+    .map((m) =>
     env.DB.prepare(
       `INSERT OR IGNORE INTO adsb_messages
          (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp)
