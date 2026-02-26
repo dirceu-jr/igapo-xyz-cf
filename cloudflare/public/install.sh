@@ -3,21 +3,24 @@ set -e
 
 echo "Starting installation..."
 
-# Install git and other build dependencies
-echo "Updating packages and installing git, and rtl-sdr dependencies..."
+# Install rtl-sdr dependencies
+echo "Updating packages and installing rtl-sdr dependencies..."
 sudo apt-get update
-sudo apt-get install -y git librtlsdr-dev
+sudo apt-get install -y librtlsdr-dev
 
-# Clone and compile dump1090
+# Download and compile dump1090
 INSTALL_DIR="$HOME/igapo-xyz"
 mkdir -p "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 
 if [ ! -d "dump1090" ]; then
-    echo "Cloning dump1090 repository..."
-    git clone https://github.com/antirez/dump1090.git
+    echo "Downloading dump1090 repository zip..."
+    wget -O dump1090-master.zip https://github.com/antirez/dump1090/archive/refs/heads/master.zip
+    unzip -q dump1090-master.zip
+    mv dump1090-master dump1090
+    rm dump1090-master.zip
 else
-    echo "dump1090 directory already exists, skipping clone..."
+    echo "dump1090 directory already exists, skipping download..."
 fi
 
 echo "Compiling dump1090..."
