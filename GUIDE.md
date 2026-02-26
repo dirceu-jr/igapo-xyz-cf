@@ -10,8 +10,10 @@ Open it and select your device. Then, select `Raspberry Pi OS (Other)` and click
 
 Click `Write` to flash the image to your device.
 
-# Upload script
+# The upload script
 
-Run the following in your terminal:
+SSH into your device and run the following in your terminal:
 
 curl -sL https://igapo.xyz/install.sh | bash
+
+You may need to `reboot` your device after the installation is complete.
