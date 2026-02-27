@@ -521,11 +521,17 @@
             }
             statsDisplay.innerText = `${activeCount} active aircraft`;
             
-            // IF zero planes are active onscreen, dynamically skip to the next event time
-            if (activeCount === 0 && currentEventIndex < events.length) {
-                // Jump time forward to the next known event immediately
-                simTime = events[currentEventIndex].time;
-                // Update scrubber so the UI jumps smoothly
+            // IF zero planes are active onscreen, dynamically skip ahead
+            if (activeCount === 0) {
+                if (currentEventIndex < events.length) {
+                    // Jump time forward to the next known event immediately
+                    simTime = events[currentEventIndex].time;
+                } else {
+                    // No more events and no active aircraft — end immediately
+                    simTime = endTime;
+                    isPlaying = false;
+                    document.getElementById('btn-play-pause').innerText = 'Play';
+                }
                 updateScrubber();
             }
             
