@@ -318,7 +318,7 @@
     // -----------------------------------------------------------------------
     // Aircraft SVG icon (airplane silhouette)
     // -----------------------------------------------------------------------
-    function createAircraftIcon(heading, altitude) {
+    function createAircraftIcon(heading) {
         const rotation = heading || 0;
 
         const svg = `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
@@ -402,7 +402,7 @@
             if (ac.lat == null || ac.lon == null) continue;
 
             seen.add(ac.icao);
-            const icon = createAircraftIcon(ac.heading, ac.altitude);
+            const icon = createAircraftIcon(ac.heading);
 
             if (markers[ac.icao]) {
                 // Smoothly update position
@@ -410,6 +410,7 @@
                 markers[ac.icao].setIcon(icon);
                 markers[ac.icao].setPopupContent(buildPopup(ac));
                 markers[ac.icao].setTooltipContent(ac.callsign || '—');
+                markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
                 
                 // Append point to history trail if selected
                 appendPath(ac);
@@ -539,6 +540,7 @@
 
     function appendPath(ac) {
         if (selectedIcao !== ac.icao) return;
+        if (!markers[ac.icao]) return;
 
         // If we have a previous point, draw a segment to the new one
         // We can approximate the previous point from the last segment, or just
