@@ -230,7 +230,8 @@ async function handleExportCsv(env) {
 
   try {
     const { results } = await env.DB.prepare(
-      `SELECT ${columns.join(", ")}
+      `SELECT icao, altitude, lat, lon,
+              strftime('%Y-%m-%d %H:%M:%S', timestamp) AS timestamp
        FROM adsb_messages
        WHERE timestamp >= datetime('now', '-24 hours')
        ORDER BY timestamp ASC`
