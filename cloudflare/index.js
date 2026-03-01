@@ -5,10 +5,11 @@
  * in a Cloudflare D1 (serverless SQLite) database.
  *
  * Endpoints:
- *   POST /api/adsb        — Insert a batch of ADS-B messages
- *   GET  /api/adsb        — Query recent messages (last 5 minutes by default)
- *   GET  /health          — Health check
- *   GET  /api/adsb/latest — Latest position per aircraft (for the map)
+ *   POST /api/adsb         — Insert a batch of ADS-B messages
+ *   GET  /api/adsb         — Query recent messages (last 5 minutes by default)
+ *   GET  /health           — Health check
+ *   GET  /api/adsb/latest  — Latest position per aircraft (for the map)
+ *   GET  /api/adsb/export  — Download last 24h of messages as CSV
  */
 
 export default {
@@ -44,6 +45,11 @@ export default {
     // --- Flight history for a specific aircraft ---
     if (url.pathname === "/api/adsb/history") {
       return handleGetHistory(url, env);
+    }
+
+    // --- CSV export of last 24h messages ---
+    if (url.pathname === "/api/adsb/export") {
+      return handleExportCsv(env);
     }
 
     return json({ error: "Not found" }, 404);
@@ -215,8 +221,52 @@ async function handleGetHistory(url, env) {
 }
 
 // ---------------------------------------------------------------------------
+// GET /api/adsb/export — download last 24h of messages as CSV
+// ---------------------------------------------------------------------------
+async function handleExportCsv(env) {
+  const columns = [
+    "icao", "altitude", "lat", "lon", "timestamp"
+  ];
+
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT ${columns.join(", ")}
+       FROM adsb_messages
+       WHERE timestamp >= datetime('now', '-24 hours')
+       ORDER BY timestamp ASC`
+    ).all();
+
+    // Build CSV string
+    const header = columns.join(",");
+    const rows = results.map((r) =>
+      columns.map((c) => csvEscape(r[c])).join(",")
+    );
+    const csv = [header, ...rows].join("\n");
+
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  } catch (err) {
+    return json({ error: "Database error", detail: err.message }, 500);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+function csvEscape(value) {
+  if (value == null) return "";
+  const str = String(value);
+  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+    return '"' + str.replace(/"/g, '""') + '"';
+  }
+  return str;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
