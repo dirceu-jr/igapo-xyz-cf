@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS adsb_messages (
 -- Index for efficient queries by ICAO address and time
 CREATE UNIQUE INDEX IF NOT EXISTS idx_adsb_icao_timestamp ON adsb_messages (icao, timestamp);
 CREATE INDEX IF NOT EXISTS idx_adsb_received   ON adsb_messages (received_at);
+CREATE INDEX IF NOT EXISTS idx_adsb_timestamp ON adsb_messages (timestamp);
 
 -- Latest consolidated state per aircraft (upserted by the worker on each POST)
 CREATE TABLE IF NOT EXISTS aircraft_latest (
