@@ -483,6 +483,19 @@
         }
     }
 
+    // Helper: linearly interpolate between two values
+    function lerp(a, b, t) {
+        return a + (b - a) * t;
+    }
+
+    // Helper: find the next event for a given icao starting from a given index
+    function findNextEvent(icao, fromIndex) {
+        for (let i = fromIndex; i < events.length; i++) {
+            if (events[i].icao === icao) return events[i];
+        }
+        return null;
+    }
+
     // Main render loop
     function animate(now) {
         const dt = now - lastFrameTime; // Realworld ms since last frame
@@ -503,7 +516,7 @@
                 const ev = events[currentEventIndex];
                 
                 if (!aircraftData[ev.icao]) {
-                    aircraftData[ev.icao] = { path: [], segments: [], lastTime: ev.time, marker: null, heading: 0 };
+                    aircraftData[ev.icao] = { path: [], segments: [], lastTime: ev.time, marker: null, heading: 0, lerpSeg: null };
                 }
                 const ac = aircraftData[ev.icao];
                 
@@ -512,6 +525,7 @@
                     ac.path = [];
                     for (const seg of ac.segments) map.removeLayer(seg);
                     ac.segments = [];
+                    if (ac.lerpSeg) { map.removeLayer(ac.lerpSeg); ac.lerpSeg = null; }
                 }
                 
                 if (ac.path.length > 0) {
@@ -521,7 +535,13 @@
                         ac.heading = calculateHeading(prev.lat, prev.lon, ev.lat, ev.lon);
                     }
                     
-                    // Add a new segment from previous point to current point
+                    // Finalize the interpolating segment into a fixed segment
+                    if (ac.lerpSeg) {
+                        map.removeLayer(ac.lerpSeg);
+                        ac.lerpSeg = null;
+                    }
+                    
+                    // Add a new fixed segment from previous point to current point
                     const color = getAltitudeColor(ev.alt);
                     const seg = L.polyline(
                         [[prev.lat, prev.lon], [ev.lat, ev.lon]],
@@ -537,6 +557,10 @@
                 ac.lastTime = ev.time;
                 ac.path.push({ lat: ev.lat, lon: ev.lon, alt: ev.alt, time: ev.time });
                 
+                // Find the next event for this aircraft to enable interpolation
+                ac.nextEvent = findNextEvent(ev.icao, currentEventIndex + 1);
+                
+                // Place marker at the exact event position
                 const color = getAltitudeColor(ac.alt);
                 const iconHtml = `<div class="plane-icon" style="transform: rotate(${ac.heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
                 const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
@@ -551,7 +575,7 @@
                 currentEventIndex++;
             }
             
-            // Clean up and fading
+            // Smooth interpolation pass — glide each aircraft toward its next known position
             let activeCount = 0;
             for (let icao in aircraftData) {
                 const ac = aircraftData[icao];
@@ -560,9 +584,54 @@
                 if (age > 1 * 60 * 1000) { 
                     // Remove if older than 1 min of no data
                     clearAircraftVisuals(ac);
+                    if (ac.lerpSeg) { map.removeLayer(ac.lerpSeg); ac.lerpSeg = null; }
                     delete aircraftData[icao];
                 } else {
                     activeCount++;
+                    
+                    // Interpolate position between last known point and next event
+                    if (ac.nextEvent && ac.nextEvent.time > ac.lastTime) {
+                        const next = ac.nextEvent;
+                        const duration = next.time - ac.lastTime;
+                        const elapsed = simTime - ac.lastTime;
+                        // Clamp t to [0, 1] — don't overshoot
+                        const t = Math.min(1, Math.max(0, elapsed / duration));
+                        
+                        // Only interpolate if gap is reasonable (< 15 min)
+                        if (duration < 15 * 60 * 1000) {
+                            const interpLat = lerp(ac.lat, next.lat, t);
+                            const interpLon = lerp(ac.lon, next.lon, t);
+                            const interpAlt = ac.alt != null && next.alt != null ? lerp(ac.alt, next.alt, t) : (ac.alt || next.alt);
+                            
+                            // Smooth heading toward next point
+                            if (ac.lat !== next.lat || ac.lon !== next.lon) {
+                                ac._displayHeading = calculateHeading(ac.lat, ac.lon, next.lat, next.lon);
+                            }
+                            
+                            const color = getAltitudeColor(interpAlt);
+                            const heading = ac._displayHeading !== undefined ? ac._displayHeading : ac.heading;
+                            const iconHtml = `<div class="plane-icon" style="transform: rotate(${heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
+                            const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+                            
+                            if (ac.marker) {
+                                ac.marker.setLatLng([interpLat, interpLon]);
+                                ac.marker.setIcon(icon);
+                            }
+                            
+                            // Draw an interpolating trail segment from last known point to current interpolated position
+                            const segColor = getAltitudeColor(interpAlt);
+                            if (ac.lerpSeg) {
+                                ac.lerpSeg.setLatLngs([[ac.lat, ac.lon], [interpLat, interpLon]]);
+                                ac.lerpSeg.setStyle({ color: segColor });
+                            } else {
+                                ac.lerpSeg = L.polyline(
+                                    [[ac.lat, ac.lon], [interpLat, interpLon]],
+                                    { color: segColor, weight: 3, opacity: 0.6 }
+                                ).addTo(map);
+                            }
+                        }
+                    }
+                    
                     // Fade marker based on aircraft staleness
                     const markerOpacity = Math.max(0.1, 1 - (age / (1 * 60 * 1000)));
                     if (ac.marker) ac.marker.setOpacity(markerOpacity);
