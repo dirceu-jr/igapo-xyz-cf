@@ -12,11 +12,3 @@ database_id = "032e8db5-c630-4c41-9d67-94b47ca3bb1a"
 
 [assets]
 directory = "./public"
-
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "igapo-assets"
-
-[[kv_namespaces]]
-binding = "AIRCRAFT_DB"
-id = "3aa2233192884aea90ef34c590143ef6"
