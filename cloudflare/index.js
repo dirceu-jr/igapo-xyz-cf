@@ -295,5 +295,5 @@ function json(data, status = 200) {
 async function getAircrafts(env) {
   // KV handles edge-caching automatically — no manual Cache API juggling needed.
   // Returns null if the key doesn't exist yet; we default to {}.
-  return (await env.AIRCRAFT_DB.get("aircrafts", "json")) ?? {};
+  return (await env.AIRCRAFT_DB.get("aircrafts")) ?? {};
 }
