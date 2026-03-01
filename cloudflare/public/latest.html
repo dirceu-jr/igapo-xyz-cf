@@ -196,7 +196,7 @@
 
 <div id="loading">
     <div class="spinner"></div>
-    <div id="loading-text">Downloading database.sql (24MB)...<br><span style="font-size: 0.8em; opacity: 0.7;">This may take a moment depending on the local server speed.</span></div>
+    <div id="loading-text">Loading flight data from server...<br><span style="font-size: 0.8em; opacity: 0.7;">Fetching the last 24 hours of ADS-B data.</span></div>
 </div>
 
 <div id="map"></div>
@@ -300,27 +300,34 @@
         return d.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
     }
 
-    // Parse SQL dump quickly using string splitting
-    function parseDB(text) {
+    // Parse CSV from /api/adsb/export
+    // Columns: icao, altitude, lat, lon, timestamp
+    function parseCSV(text) {
         const lines = text.split('\n');
         document.getElementById('loading-text').innerText = "Parsing historical data...";
         
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (!line.startsWith('INSERT')) continue;
+        // Skip header row (line 0)
+        for (let i = 1; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line) continue;
             
             try {
-                const valuesStr = line.substring(line.indexOf('VALUES(') + 7, line.lastIndexOf(')'));
-                const parts = valuesStr.split(',');
+                const parts = line.split(',');
                 
-                if (parts[4] === 'NULL' || parts[5] === 'NULL') continue; // Skip events without coordinates
+                const icao = parts[0].replace(/"/g, '').trim();
+                const altStr = parts[1].replace(/"/g, '').trim();
+                const latStr = parts[2].replace(/"/g, '').trim();
+                const lonStr = parts[3].replace(/"/g, '').trim();
+                const timestamp = parts.slice(4).join(',').replace(/"/g, '').trim();
                 
-                const icao = parts[1].replace(/'/g, '');
-                const alt = parts[3] === 'NULL' ? null : parseInt(parts[3]);
-                const lat = parseFloat(parts[4]);
-                const lon = parseFloat(parts[5]);
-                const timestamp = parts[10].replace(/'/g, '');
+                if (!latStr || !lonStr) continue; // Skip events without coordinates
+                
+                const alt = altStr ? parseInt(altStr) : null;
+                const lat = parseFloat(latStr);
+                const lon = parseFloat(lonStr);
                 const time = new Date(timestamp).getTime();
+                
+                if (isNaN(lat) || isNaN(lon) || isNaN(time)) continue;
                 
                 events.push({ time, icao, lat, lon, alt });
             } catch (err) {
@@ -340,23 +347,23 @@
             // Auto-center map on first known position
             map.panTo([events[0].lat, events[0].lon]);
         } else {
-            document.getElementById('loading-text').innerHTML = "No valid coordinates found in the file.<br>Please ensure adsb_messages table contains lat/lon records.";
+            document.getElementById('loading-text').innerHTML = "No flight data available.<br>No ADS-B messages with coordinates found in the last 24 hours.";
             return false;
         }
         return true;
     }
 
-    // Load local file
+    // Load data from API
     async function loadData() {
         try {
-            const response = await fetch('database.sql');
-            if (!response.ok) throw new Error("Could not fetch database.sql. Status: " + response.status);
+            const response = await fetch('/api/adsb/export');
+            if (!response.ok) throw new Error("Could not fetch flight data. Status: " + response.status);
             
             const text = await response.text();
             
             // Use timeout to let the UI update its parsing state
             setTimeout(() => {
-                if (parseDB(text)) {
+                if (parseCSV(text)) {
                     document.getElementById('loading').style.opacity = '0';
                     setTimeout(() => {
                         document.getElementById('loading').style.display = 'none';
@@ -370,13 +377,10 @@
             
         } catch (e) {
             document.getElementById('loading-text').innerHTML = `
-                <div style="color: #ff4444; margin-bottom: 20px;">Could not load database.sql</div>
+                <div style="color: #ff4444; margin-bottom: 20px;">Could not load flight data</div>
                 <div style="font-size: 0.9em;">
-                    Browsers block reading local files (CORS) when opening HTML files directly.<br><br>
-                    <strong>Please serve this directory using a local web server:</strong><br>
-                    <code style="display:inline-block; background:rgba(255,255,255,0.1); padding: 10px; border-radius: 8px; margin: 15px 0;">python3 -m http.server 8000</code><br>
-                    Then navigate to:<br>
-                    <a href="http://localhost:8000/animation.html" style="color:#00e5ff; font-weight:bold; text-decoration: none;">http://localhost:8000/animation.html</a>
+                    Failed to fetch data from <code>/api/adsb/export</code>.<br><br>
+                    <strong>Error:</strong> ${e.message}
                 </div>
             `;
             const spinner = document.querySelector('.spinner');
@@ -384,12 +388,19 @@
         }
     }
 
+    // Helper to remove all visuals for an aircraft
+    function clearAircraftVisuals(ac) {
+        if (ac.marker) map.removeLayer(ac.marker);
+        if (ac.segments) {
+            for (const seg of ac.segments) map.removeLayer(seg);
+        }
+    }
+
     // Force reconstruct state when scrubbing timeline
     function buildStateAt(time) {
         // Clear all visuals
         for (let k in aircraftData) {
-            if (aircraftData[k].marker) map.removeLayer(aircraftData[k].marker);
-            if (aircraftData[k].polyline) map.removeLayer(aircraftData[k].polyline);
+            clearAircraftVisuals(aircraftData[k]);
         }
         aircraftData = {};
         
@@ -399,20 +410,28 @@
         while(currentEventIndex < events.length && events[currentEventIndex].time <= time) {
              const ev = events[currentEventIndex];
              if (!aircraftData[ev.icao]) {
-                 aircraftData[ev.icao] = { path: [], alt: null };
+                 aircraftData[ev.icao] = { path: [], segments: [], alt: null, heading: 0 };
              }
              const ac = aircraftData[ev.icao];
              
              // Handle massive jumps (e.g. 15 min gaps split trips)
              if (ac.lastTime && ev.time - ac.lastTime > 15 * 60 * 1000) {
-                 ac.path = []; // Reset trail
+                 ac.path = []; // Reset trail (segments will be rebuilt below)
+             }
+             
+             // Update heading if we have a previous point and position changed
+             if (ac.path.length > 0) {
+                 const prev = ac.path[ac.path.length - 1];
+                 if (prev.lat !== ev.lat || prev.lon !== ev.lon) {
+                     ac.heading = calculateHeading(prev.lat, prev.lon, ev.lat, ev.lon);
+                 }
              }
              
              ac.lat = ev.lat;
              ac.lon = ev.lon;
              ac.alt = ev.alt;
              ac.lastTime = ev.time;
-             ac.path.push([ev.lat, ev.lon]);
+             ac.path.push({ lat: ev.lat, lon: ev.lon, alt: ev.alt, time: ev.time });
              
              currentEventIndex++;
         }
@@ -424,19 +443,26 @@
                 // Plane stale for over 1 min, drop it
                 delete aircraftData[icao];
             } else {
-                let heading = 0;
-                if (ac.path.length >= 2) {
-                    const p1 = ac.path[ac.path.length - 2];
-                    const p2 = ac.path[ac.path.length - 1];
-                    heading = calculateHeading(p1[0], p1[1], p2[0], p2[1]);
+                // Build per-segment polylines
+                ac.segments = [];
+                for (let i = 1; i < ac.path.length; i++) {
+                    const p0 = ac.path[i - 1];
+                    const p1 = ac.path[i];
+                    const color = getAltitudeColor(p1.alt);
+                    const seg = L.polyline(
+                        [[p0.lat, p0.lon], [p1.lat, p1.lon]],
+                        { color, weight: 3, opacity: 0.6 }
+                    ).addTo(map);
+                    seg._time = p1.time;
+                    ac.segments.push(seg);
                 }
+                
                 const color = getAltitudeColor(ac.alt);
                 
-                const iconHtml = `<div class="plane-icon" style="transform: rotate(${heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
+                const iconHtml = `<div class="plane-icon" style="transform: rotate(${ac.heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
                 const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
                 
                 ac.marker = L.marker([ac.lat, ac.lon], {icon}).addTo(map);
-                ac.polyline = L.polyline(ac.path, { color: color, weight: 3, opacity: 0.6 }).addTo(map);
             }
         }
     }
@@ -461,40 +487,49 @@
                 const ev = events[currentEventIndex];
                 
                 if (!aircraftData[ev.icao]) {
-                    aircraftData[ev.icao] = { path: [], lastTime: ev.time, marker: null, polyline: null };
+                    aircraftData[ev.icao] = { path: [], segments: [], lastTime: ev.time, marker: null, heading: 0 };
                 }
                 const ac = aircraftData[ev.icao];
                 
-                // Clear trail if it's a new flight segment (15. min gap)
+                // Clear trail if it's a new flight segment (15 min gap)
                 if (ac.lastTime && ev.time - ac.lastTime > 15 * 60 * 1000) {
                     ac.path = [];
+                    for (const seg of ac.segments) map.removeLayer(seg);
+                    ac.segments = [];
                 }
                 
-                let heading = 0;
                 if (ac.path.length > 0) {
-                    const p1 = ac.path[ac.path.length - 1];
-                    heading = calculateHeading(p1[0], p1[1], ev.lat, ev.lon);
+                    const prev = ac.path[ac.path.length - 1];
+                    // Only update heading if position actually changed
+                    if (prev.lat !== ev.lat || prev.lon !== ev.lon) {
+                        ac.heading = calculateHeading(prev.lat, prev.lon, ev.lat, ev.lon);
+                    }
+                    
+                    // Add a new segment from previous point to current point
+                    const color = getAltitudeColor(ev.alt);
+                    const seg = L.polyline(
+                        [[prev.lat, prev.lon], [ev.lat, ev.lon]],
+                        { color, weight: 3, opacity: 0.6 }
+                    ).addTo(map);
+                    seg._time = ev.time;
+                    ac.segments.push(seg);
                 }
                 
                 ac.lat = ev.lat;
                 ac.lon = ev.lon;
                 ac.alt = ev.alt;
                 ac.lastTime = ev.time;
-                ac.path.push([ev.lat, ev.lon]);
+                ac.path.push({ lat: ev.lat, lon: ev.lon, alt: ev.alt, time: ev.time });
                 
                 const color = getAltitudeColor(ac.alt);
-                const iconHtml = `<div class="plane-icon" style="transform: rotate(${heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
+                const iconHtml = `<div class="plane-icon" style="transform: rotate(${ac.heading}deg); color: ${color}; text-shadow: 0 0 12px ${color};">${planeSvg}</div>`;
                 const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
                 
                 if (!ac.marker) {
                     ac.marker = L.marker([ev.lat, ev.lon], {icon}).addTo(map);
-                    ac.polyline = L.polyline(ac.path, { color: color, weight: 3, opacity: 0.6 }).addTo(map);
                 } else {
                     ac.marker.setLatLng([ev.lat, ev.lon]);
                     ac.marker.setIcon(icon);
-                    
-                    ac.polyline.setLatLngs(ac.path);
-                    ac.polyline.setStyle({color: color});
                 }
                 
                 currentEventIndex++;
@@ -507,16 +542,37 @@
                 const age = simTime - ac.lastTime;
                 
                 if (age > 1 * 60 * 1000) { 
-                    // Remove if older than 1 min
-                    if (ac.marker) map.removeLayer(ac.marker);
-                    if (ac.polyline) map.removeLayer(ac.polyline);
+                    // Remove if older than 1 min of no data
+                    clearAircraftVisuals(ac);
                     delete aircraftData[icao];
                 } else {
                     activeCount++;
-                    // Fade out transparency over the 1 minute
-                    const opacity = Math.max(0.1, 1 - (age / (1 * 60 * 1000)));
-                    if (ac.marker) ac.marker.setOpacity(opacity);
-                    if (ac.polyline) ac.polyline.setStyle({opacity: opacity * 0.6});
+                    // Fade marker based on aircraft staleness
+                    const markerOpacity = Math.max(0.1, 1 - (age / (1 * 60 * 1000)));
+                    if (ac.marker) ac.marker.setOpacity(markerOpacity);
+                    
+                    // Fade each segment independently based on its own age
+                    if (ac.segments) {
+                        const SEGMENT_FADE_MS = 2 * 60 * 1000; // segments fade over 2 minutes
+                        let i = 0;
+                        while (i < ac.segments.length) {
+                            const seg = ac.segments[i];
+                            const segAge = simTime - (seg._time || 0);
+                            if (segAge > SEGMENT_FADE_MS) {
+                                // Remove old segments entirely
+                                map.removeLayer(seg);
+                                ac.segments.splice(i, 1);
+                                // Also trim the corresponding path entry
+                                if (ac.path.length > ac.segments.length + 1) {
+                                    ac.path.shift();
+                                }
+                            } else {
+                                const segOpacity = Math.max(0.05, 1 - (segAge / SEGMENT_FADE_MS));
+                                seg.setStyle({opacity: segOpacity * 0.6});
+                                i++;
+                            }
+                        }
+                    }
                 }
             }
             statsDisplay.innerText = `${activeCount} active aircraft`;
