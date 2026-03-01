@@ -193,6 +193,41 @@
             transform-origin: center;
             transition: opacity 0.2s;
         }
+
+        /* Mobile responsive */
+        @media (max-width: 600px) {
+            #ui-layer {
+                padding: 14px 16px;
+                gap: 12px;
+                bottom: 16px;
+                width: 90%;
+                border-radius: 14px;
+            }
+
+            .controls {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .time-display {
+                font-size: 1em;
+                text-align: center;
+                order: -1;
+            }
+
+            .playback-btns {
+                width: 100%;
+                justify-content: center;
+            }
+
+            .timeline {
+                gap: 8px;
+            }
+
+            #start-time-lbl, #end-time-lbl {
+                font-size: 0.7em;
+            }
+        }
     </style>
 </head>
 <body>
