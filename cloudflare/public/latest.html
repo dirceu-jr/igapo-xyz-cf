@@ -280,14 +280,27 @@
         return (brng + 360) % 360;
     }
 
-    // Altitude color mapping (cool neon colors based on flight levels)
+    // Altitude color mapping — smooth neon spectrum across flight levels
     function getAltitudeColor(alt) {
-        if (!alt) return '#00e5ff'; // default cyan
-        if (alt < 10000) return '#00ffaa'; // mint
-        if (alt < 20000) return '#00e5ff'; // cyan
-        if (alt < 30000) return '#4488ff'; // blue
-        if (alt < 40000) return '#b244ff'; // purple
-        return '#ff44aa'; // pink
+        if (!alt || alt <= 0) return '#00e5ff'; // default cyan
+        // Color stops: [maxAlt, color]
+        const stops = [
+            [  1000, '#ffee33'], // bright yellow  — ground / taxi
+            [  3000, '#aaff00'], // lime green      — initial climb
+            [  6000, '#33ff88'], // mint green       — low altitude
+            [ 10000, '#00ffcc'], // aquamarine       — transition
+            [ 15000, '#00e5ff'], // cyan             — mid-low
+            [ 20000, '#00aaff'], // sky blue         — mid
+            [ 25000, '#4488ff'], // blue             — mid-high
+            [ 30000, '#6655ff'], // indigo           — high
+            [ 35000, '#9944ff'], // violet           — cruise
+            [ 40000, '#cc33ff'], // magenta          — high cruise
+            [ 45000, '#ff33aa'], // hot pink         — upper flight levels
+        ];
+        for (const [ceiling, color] of stops) {
+            if (alt < ceiling) return color;
+        }
+        return '#ff3355'; // red — extreme altitude
     }
 
     function updateScrubber() {
@@ -553,7 +566,7 @@
                     
                     // Fade each segment independently based on its own age
                     if (ac.segments) {
-                        const SEGMENT_FADE_MS = 2 * 60 * 1000; // segments fade over 2 minutes
+                        const SEGMENT_FADE_MS = 4 * 60 * 1000; // segments fade over 4 minutes
                         let i = 0;
                         while (i < ac.segments.length) {
                             const seg = ac.segments[i];
