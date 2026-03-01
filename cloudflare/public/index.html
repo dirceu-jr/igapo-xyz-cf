@@ -429,10 +429,10 @@
                 markers[ac.icao].setIcon(icon);
                 markers[ac.icao].setPopupContent(buildPopup(ac));
                 markers[ac.icao].setTooltipContent(ac.callsign || '—');
-                markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
                 
-                // Append point to history trail if selected
+                // Append point to history trail if selected (before updating _lastPos)
                 appendPath(ac);
+                markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
             } else {
                 // New aircraft
                 const marker = L.marker([ac.lat, ac.lon], { icon })
