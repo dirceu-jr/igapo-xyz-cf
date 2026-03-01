@@ -2,6 +2,10 @@
 
 A project to create an brazilian ADS-B monitoring system using RTL-SDR, Raspberry 3 B+, Cloudflare and Python.
 
+# Aircraft data
+
+- https://www.mictronics.de/aircraft-database/export.php
+
 # TODO
 
 - [x] Read ADS-B data in Python script;

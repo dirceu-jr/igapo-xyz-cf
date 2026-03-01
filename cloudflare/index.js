@@ -154,6 +154,8 @@ async function handleGetLatest(url, env) {
     2000
   );
 
+  const aircrafts = await getAircrafts(env);
+
   try {
     const { results } = await env.DB.prepare(
       `SELECT * FROM aircraft_latest
@@ -165,7 +167,18 @@ async function handleGetLatest(url, env) {
       .bind(`-${Math.abs(minutes)} minutes`, limit)
       .all();
 
-    return json({ count: results.length, aircraft: results });
+    // Enrich results with aircraft info from the lookup table
+    const enriched = results.map((r) => {
+      const info = aircrafts[r.icao?.toUpperCase()] ?? {};
+      return {
+        ...r,
+        registration: info.r ?? null,
+        type: info.t ?? null,
+        description: info.d ?? null,
+      };
+    });
+
+    return json({ count: enriched.length, aircraft: enriched });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
   }
@@ -277,4 +290,27 @@ function json(data, status = 200) {
       "Access-Control-Allow-Origin": "*",
     },
   });
+}
+
+async function getAircrafts(env) {
+  const cache = caches.default;
+  const cacheKey = new Request("https://fake-host/aircrafts.json");
+
+  // Try cache first
+  let response = await cache.match(cacheKey);
+  if (response) {
+    return response.json();
+  }
+
+  // Cache miss — fetch from R2
+  const obj = await env.BUCKET.get("aircrafts.json");
+  const data = await obj.json();
+
+  // Store in cache for 24 hours
+  response = new Response(JSON.stringify(data), {
+    headers: { "Cache-Control": "s-maxage=86400" },
+  });
+
+  await cache.put(cacheKey, response.clone());
+  return data;
 }

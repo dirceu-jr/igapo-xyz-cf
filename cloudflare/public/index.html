@@ -171,7 +171,21 @@
         }
 
         .popup-content {
-            min-width: 180px;
+            min-width: 220px;
+        }
+
+        .popup-registration {
+            font-size: 12px;
+            font-weight: 600;
+            color: #a78bfa;
+            margin-bottom: 2px;
+            letter-spacing: 0.04em;
+        }
+
+        .popup-aircraft-type {
+            font-size: 11px;
+            color: #94a3b8;
+            margin-bottom: 8px;
         }
 
         .popup-callsign {
@@ -336,16 +350,24 @@
     // Popup content builder
     // -----------------------------------------------------------------------
     function buildPopup(ac) {
-        const callsign = ac.callsign || '—';
-        const altitude = ac.altitude != null ? ac.altitude.toLocaleString() + ' ft (' + Math.round(ac.altitude * 0.3048).toLocaleString() + ' m)' : '—';
-        const speed = ac.speed != null ? Math.round(ac.speed) + ' kts (' + Math.round(ac.speed * 1.852) + ' km/h)' : '—';
-        const heading = ac.heading != null ? Math.round(ac.heading) + '°' : '—';
-        const vrate = ac.vrate != null ? (ac.vrate > 0 ? '+' : '') + ac.vrate + ' ft/min' : '—';
-        const squawk = ac.squawk || '—';
+        const callsign    = ac.callsign     || '—';
+        const altitude    = ac.altitude  != null ? ac.altitude.toLocaleString() + ' ft (' + Math.round(ac.altitude * 0.3048).toLocaleString() + ' m)' : '—';
+        const speed       = ac.speed     != null ? Math.round(ac.speed) + ' kts (' + Math.round(ac.speed * 1.852) + ' km/h)' : '—';
+        const heading     = ac.heading   != null ? Math.round(ac.heading) + '°' : '—';
+        const vrate       = ac.vrate     != null ? (ac.vrate > 0 ? '+' : '') + ac.vrate + ' ft/min' : '—';
+        const squawk      = ac.squawk    || '—';
+
+        // Enriched aircraft info
+        const regLine  = ac.registration ? `<div class="popup-registration">${ac.registration}</div>` : '';
+        const typeLine = (ac.type || ac.description)
+            ? `<div class="popup-aircraft-type">${[ac.type, ac.description].filter(Boolean).join(' · ')}</div>`
+            : '';
 
         return `
         <div class="popup-content">
             <div class="popup-callsign">${callsign}</div>
+            ${regLine}
+            ${typeLine}
             <div class="popup-row">
                 <span class="popup-label">Altitude</span>
                 <span class="popup-value">${altitude}</span>
@@ -379,8 +401,8 @@
     // Fetch and render
     // -----------------------------------------------------------------------
     const REFRESH_INTERVAL = 5000; // ms
-    // const API_URL = '/api/adsb/latest?minutes=1';
-    const API_URL = 'https://igapo-xyz.igapo-tech.workers.dev/api/adsb/latest?minutes=1';
+    const API_URL = '/api/adsb/latest?minutes=1';
+    // const API_URL = 'https://igapo-xyz.igapo-tech.workers.dev/api/adsb/latest?minutes=1';
 
     async function fetchAircraft() {
         try {
@@ -417,7 +439,7 @@
             } else {
                 // New aircraft
                 const marker = L.marker([ac.lat, ac.lon], { icon })
-                    .bindPopup(buildPopup(ac), { maxWidth: 240 })
+                    .bindPopup(buildPopup(ac), { maxWidth: 280 })
                     .bindTooltip(ac.callsign || '—', {
                         permanent: false,
                         direction: 'top',
