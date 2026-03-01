@@ -247,6 +247,7 @@ async function handleExportCsv(env) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
+        "Content-Encoding": "gzip",
         "Access-Control-Allow-Origin": "*",
       },
     });
