@@ -154,31 +154,24 @@ async function handleGetLatest(url, env) {
     2000
   );
 
-  const aircrafts = await getAircrafts(env);
-
   try {
     const { results } = await env.DB.prepare(
-      `SELECT * FROM aircraft_latest
-       WHERE updated_at >= datetime('now', ?)
-         AND lat IS NOT NULL
-       ORDER BY callsign IS NULL, callsign
+      `SELECT
+         al.*,
+         ai.registration,
+         ai.type,
+         ai.description
+       FROM aircraft_latest al
+       LEFT JOIN aircraft_info ai ON ai.icao = al.icao
+       WHERE al.updated_at >= datetime('now', ?)
+         AND al.lat IS NOT NULL
+       ORDER BY al.callsign IS NULL, al.callsign
        LIMIT ?`
     )
       .bind(`-${Math.abs(minutes)} minutes`, limit)
       .all();
 
-    // Enrich results with aircraft info from the lookup table
-    const enriched = results.map((r) => {
-      const info = aircrafts[r.icao?.toUpperCase()] ?? {};
-      return {
-        ...r,
-        registration: info.r ?? null,
-        type: info.t ?? null,
-        description: info.d ?? null,
-      };
-    });
-
-    return json({ count: enriched.length, aircraft: enriched });
+    return json({ count: results.length, aircraft: results });
   } catch (err) {
     return json({ error: "Database error", detail: err.message }, 500);
   }
@@ -290,10 +283,4 @@ function json(data, status = 200) {
       "Access-Control-Allow-Origin": "*",
     },
   });
-}
-
-async function getAircrafts(env) {
-  // KV handles edge-caching automatically — no manual Cache API juggling needed.
-  // Returns null if the key doesn't exist yet; we default to {}.
-  return (await env.AIRCRAFT_DB.get("aircrafts")) ?? {};
 }
