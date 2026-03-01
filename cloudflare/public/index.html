@@ -402,7 +402,6 @@
     // -----------------------------------------------------------------------
     const REFRESH_INTERVAL = 5000; // ms
     const API_URL = '/api/adsb/latest?minutes=1';
-    // const API_URL = 'https://igapo-xyz.igapo-tech.workers.dev/api/adsb/latest?minutes=1';
 
     async function fetchAircraft() {
         try {
@@ -543,7 +542,7 @@
         selectedIcao = icao;
 
         try {
-            const resp = await fetch(`https://igapo-xyz.igapo-tech.workers.dev/api/adsb/history?icao=${icao}&minutes=1440`);
+            const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=1440`);
             if (!resp.ok) return;
             const data = await resp.json();
             
