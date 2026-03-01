@@ -16,3 +16,7 @@ directory = "./public"
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "igapo-assets"
+
+[[kv_namespaces]]
+binding = "AIRCRAFT_DB"
+id = "3aa2233192884aea90ef34c590143ef6"

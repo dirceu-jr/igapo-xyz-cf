@@ -293,24 +293,7 @@ function json(data, status = 200) {
 }
 
 async function getAircrafts(env) {
-  const cache = caches.default;
-  const cacheKey = new Request("https://fake-host/aircrafts.json");
-
-  // Try cache first
-  let response = await cache.match(cacheKey);
-  if (response) {
-    return response.json();
-  }
-
-  // Cache miss — fetch from R2
-  const obj = await env.BUCKET.get("aircrafts.json");
-  const data = await obj.json();
-
-  // Store in cache for 24 hours
-  response = new Response(JSON.stringify(data), {
-    headers: { "Cache-Control": "s-maxage=86400" },
-  });
-
-  await cache.put(cacheKey, response.clone());
-  return data;
+  // KV handles edge-caching automatically — no manual Cache API juggling needed.
+  // Returns null if the key doesn't exist yet; we default to {}.
+  return (await env.AIRCRAFT_DB.get("aircrafts", "json")) ?? {};
 }
