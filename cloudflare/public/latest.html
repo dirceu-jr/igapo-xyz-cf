@@ -668,7 +668,12 @@
                     const markerOpacity = Math.max(0.1, 1 - (age / (1 * 60 * 1000)));
                     if (ac.marker) ac.marker.setOpacity(markerOpacity);
                     
-                    // Fade each segment independently based on its own age
+                    // Fade interpolating segment with aircraft staleness
+                    if (ac.lerpSeg) {
+                        ac.lerpSeg.setStyle({opacity: markerOpacity * 0.6});
+                    }
+                    
+                    // Fade each segment based on its own age AND aircraft staleness
                     if (ac.segments) {
                         const SEGMENT_FADE_MS = 4 * 60 * 1000; // segments fade over 4 minutes
                         let i = 0;
@@ -685,7 +690,7 @@
                                 }
                             } else {
                                 const segOpacity = Math.max(0.05, 1 - (segAge / SEGMENT_FADE_MS));
-                                seg.setStyle({opacity: segOpacity * 0.6});
+                                seg.setStyle({opacity: segOpacity * markerOpacity * 0.6});
                                 i++;
                             }
                         }
