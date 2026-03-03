@@ -79,18 +79,13 @@ async function handlePost(request, env) {
     .map((m) =>
     env.DB.prepare(
       `INSERT OR IGNORE INTO adsb_messages
-         (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (icao, altitude, lat, lon, timestamp)
+       VALUES (?, ?, ?, ?, ?)`
     ).bind(
       m.icao ?? null,
-      m.callsign ?? null,
       m.altitude ?? null,
       m.lat ?? null,
       m.lon ?? null,
-      m.speed ?? null,
-      m.heading ?? null,
-      m.vrate ?? null,
-      m.squawk ?? null,
       m.timestamp ?? new Date().toISOString()
     )
   );
