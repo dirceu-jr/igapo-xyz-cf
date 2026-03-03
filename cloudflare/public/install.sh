@@ -6,7 +6,7 @@ echo "Starting installation..."
 # Install rtl-sdr dependencies
 echo "Updating packages and installing rtl-sdr dependencies..."
 sudo apt-get update
-sudo apt-get install -y librtlsdr-dev
+sudo apt-get install -y librtlsdr-dev libncurses-dev
 
 # Download and compile dump1090
 INSTALL_DIR="$HOME/igapo-xyz"
@@ -15,7 +15,7 @@ cd "$INSTALL_DIR"
 
 if [ ! -d "dump1090" ]; then
     echo "Downloading dump1090 repository zip..."
-    wget -O dump1090-master.zip https://github.com/antirez/dump1090/archive/refs/heads/master.zip
+    wget -O dump1090-master.zip https://github.com/flightaware/dump1090/archive/refs/heads/master.zip
     unzip -q dump1090-master.zip
     mv dump1090-master dump1090
     rm dump1090-master.zip
