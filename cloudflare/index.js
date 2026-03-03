@@ -98,8 +98,8 @@ async function handlePost(request, env) {
     .map((m) =>
       env.DB.prepare(
         `INSERT INTO aircraft_latest
-           (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp, updated_at, position_updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'),
+           (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp, position_updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                  CASE WHEN ? IS NOT NULL AND ? IS NOT NULL THEN datetime('now') ELSE NULL END)
          ON CONFLICT(icao) DO UPDATE SET
            callsign   = COALESCE(excluded.callsign,   aircraft_latest.callsign),
@@ -111,7 +111,6 @@ async function handlePost(request, env) {
            vrate      = COALESCE(excluded.vrate,      aircraft_latest.vrate),
            squawk     = COALESCE(excluded.squawk,     aircraft_latest.squawk),
            timestamp  = excluded.timestamp,
-           updated_at = datetime('now'),
            position_updated_at = CASE
              WHEN excluded.lat IS NOT NULL AND excluded.lon IS NOT NULL
              THEN datetime('now')
