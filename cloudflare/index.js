@@ -96,13 +96,16 @@ async function handlePost(request, env) {
   );
 
   // --- 2. Upsert aircraft_latest — merges fields from all message types ---
+  // position_updated_at only refreshes when lat/lon is present,
+  // so the map won't show aircraft with stale coordinates.
   const latestStmts = messages
     .filter((m) => m.icao)
     .map((m) =>
       env.DB.prepare(
         `INSERT INTO aircraft_latest
-           (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           (icao, callsign, altitude, lat, lon, speed, heading, vrate, squawk, timestamp, updated_at, position_updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'),
+                 CASE WHEN ? IS NOT NULL AND ? IS NOT NULL THEN datetime('now') ELSE NULL END)
          ON CONFLICT(icao) DO UPDATE SET
            callsign   = COALESCE(excluded.callsign,   aircraft_latest.callsign),
            altitude   = COALESCE(excluded.altitude,   aircraft_latest.altitude),
@@ -113,7 +116,12 @@ async function handlePost(request, env) {
            vrate      = COALESCE(excluded.vrate,      aircraft_latest.vrate),
            squawk     = COALESCE(excluded.squawk,     aircraft_latest.squawk),
            timestamp  = excluded.timestamp,
-           updated_at = datetime('now')
+           updated_at = datetime('now'),
+           position_updated_at = CASE
+             WHEN excluded.lat IS NOT NULL AND excluded.lon IS NOT NULL
+             THEN datetime('now')
+             ELSE aircraft_latest.position_updated_at
+           END
          WHERE excluded.timestamp >= aircraft_latest.timestamp`
       ).bind(
         m.icao,
@@ -125,7 +133,10 @@ async function handlePost(request, env) {
         m.heading ?? null,
         m.vrate ?? null,
         m.squawk ?? null,
-        m.timestamp ?? new Date().toISOString()
+        m.timestamp ?? new Date().toISOString(),
+        // extra binds for the INSERT CASE check
+        m.lat ?? null,
+        m.lon ?? null
       )
     );
 
@@ -163,7 +174,7 @@ async function handleGetLatest(url, env) {
          ai.description
        FROM aircraft_latest al
        LEFT JOIN aircraft_info ai ON ai.icao = al.icao
-       WHERE al.updated_at >= datetime('now', ?)
+       WHERE al.position_updated_at >= datetime('now', ?)
          AND al.lat IS NOT NULL
        ORDER BY al.callsign IS NULL, al.callsign
        LIMIT ?`
