@@ -24,11 +24,9 @@ CREATE TABLE IF NOT EXISTS aircraft_latest (
     vrate       INTEGER,
     squawk      TEXT,
     timestamp   TEXT    NOT NULL,
-    updated_at  TEXT    NOT NULL DEFAULT (datetime('now')),
     position_updated_at TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_latest_updated ON aircraft_latest (updated_at);
 CREATE INDEX IF NOT EXISTS idx_latest_position_updated ON aircraft_latest (position_updated_at);
 
 -- Aircraft info lookup table
@@ -42,5 +40,3 @@ CREATE TABLE IF NOT EXISTS aircraft_info (
   description  TEXT,               -- Full name, e.g. "Boeing 737-8K5"
   flag         TEXT                -- Optional: "10" = military, null = civilian
 );
-
-CREATE INDEX IF NOT EXISTS idx_aircraft_info_icao ON aircraft_info (icao);
