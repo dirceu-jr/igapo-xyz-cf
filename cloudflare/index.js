@@ -149,9 +149,9 @@ async function handlePost(request, env) {
 // GET /api/adsb/latest — latest position per aircraft (for the map)
 // ---------------------------------------------------------------------------
 async function handleGetLatest(url, env) {
-  let minutes = parseInt(url.searchParams.get("minutes") || "5", 10);
-  if (isNaN(minutes) || minutes < 1) minutes = 5;
-  if (minutes > 1440) minutes = 1440;
+  let seconds = parseInt(url.searchParams.get("seconds") || "60", 10);
+  if (isNaN(seconds) || seconds < 1) seconds = 60;
+  if (seconds > 3600) seconds = 3600;
 
   const limit = Math.min(
     parseInt(url.searchParams.get("limit") || "500", 10),
@@ -172,7 +172,7 @@ async function handleGetLatest(url, env) {
        ORDER BY al.callsign IS NULL, al.callsign
        LIMIT ?`
     )
-      .bind(`-${Math.abs(minutes)} minutes`, limit)
+      .bind(`-${Math.abs(seconds)} seconds`, limit)
       .all();
 
     return json({ count: results.length, aircraft: results });

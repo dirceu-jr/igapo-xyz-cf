@@ -398,11 +398,10 @@
     // Fetch and render
     // -----------------------------------------------------------------------
     const REFRESH_INTERVAL = 5000; // ms
-    const API_URL = '/api/adsb/latest?minutes=1';
 
     async function fetchAircraft() {
         try {
-            const resp = await fetch(API_URL);
+            const resp = await fetch('/api/adsb/latest?seconds=60');
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const data = await resp.json();
             updateMap(data.aircraft || []);
