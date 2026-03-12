@@ -25,8 +25,12 @@ A project to create an brazilian ADS-B monitoring system using RTL-SDR, Raspberr
 - [x] Animation with flights history;
 - [x] May just store messages with lat/lgn;
 - [x] Software guide (for MLemos);
-- [ ] Review timestamp/received_at
-- [ ] Refactor adsb_messages table to use only lat/lgn;
+- [x] Review timestamp/received_at
+- [x] Refactor adsb_messages table to use only lat/lgn;
+- [ ] Public API / Map for airplanes history (by ICAO);
+    - [ ] If airline will use the API, what data they need, how;
+    - [ ] If airspace operators will use the API, what data they need, how;
+- [ ] Mind multiple receivers in the same area and aircraft_latest;
 - [ ] JSON/gRPC;
 - [ ] Flight plan (API - https://sas.anac.gov.br/sas/siros_api/voos?dataReferencia=21022026);
-- [ ] ClickHouse/Cassandra;
+- [ ] ClickHouse;

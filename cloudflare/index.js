@@ -6,7 +6,6 @@
  *
  * Endpoints:
  *   POST /api/adsb         — Insert a batch of ADS-B messages
- *   GET  /api/adsb         — Query recent messages (last 5 minutes by default)
  *   GET  /health           — Health check
  *   GET  /api/adsb/latest  — Latest position per aircraft (for the map)
  *   GET  /api/adsb/export  — Download last 24h of messages as CSV
@@ -223,6 +222,10 @@ async function handleGetHistory(url, env) {
       }
     }
 
+    // TODO:
+    // - may disallow filter lastest continuous trip;
+    // - mind about LIMIT 10000;
+
     const history = results.slice(startIndex);
 
     return json({ icao, count: history.length, history: history });
@@ -234,6 +237,8 @@ async function handleGetHistory(url, env) {
 // ---------------------------------------------------------------------------
 // GET /api/adsb/export — download last 24h of messages as CSV
 // ---------------------------------------------------------------------------
+// TODO:
+// - may allow JSON/CSV;
 async function handleExportCsv(env) {
   const columns = [
     "icao", "altitude", "lat", "lon", "timestamp"
@@ -259,8 +264,7 @@ async function handleExportCsv(env) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Encoding": "gzip",
-        "Access-Control-Allow-Origin": "*",
+        "Content-Encoding": "gzip"
       },
     });
   } catch (err) {
@@ -284,8 +288,7 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "application/json"
     },
   });
 }
