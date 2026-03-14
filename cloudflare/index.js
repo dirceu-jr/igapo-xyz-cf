@@ -193,7 +193,10 @@ async function handleGetHistory(url, env) {
   // Default: last 60 minutes
   let minutes = parseInt(url.searchParams.get("minutes") || "60", 10);
   if (isNaN(minutes) || minutes < 1) minutes = 60;
-  if (minutes > 1440) minutes = 1440; // max 24h
+
+  // In the API gap_minutes has a default value of 0 to return all trips
+  let gapMinutes = parseInt(url.searchParams.get("gap_minutes") || "0", 10);
+  if (isNaN(gapMinutes) || gapMinutes < 0) gapMinutes = 0;
 
   try {
     const { results } = await env.DB.prepare(
@@ -202,14 +205,13 @@ async function handleGetHistory(url, env) {
        WHERE icao = ?
          AND timestamp >= datetime('now', ?)
          AND lat IS NOT NULL AND lon IS NOT NULL
-       ORDER BY timestamp ASC
-       LIMIT 10000`
+       ORDER BY timestamp ASC`
     )
       .bind(icao, `-${Math.abs(minutes)} minutes`)
       .all();
 
     // Filter points to only include the latest continuous trip
-    const GAP_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes
+    const GAP_THRESHOLD_MS = gapMinutes * 60 * 1000;
     let startIndex = 0;
 
     for (let i = 1; i < results.length; i++) {
@@ -222,10 +224,6 @@ async function handleGetHistory(url, env) {
       }
     }
 
-    // TODO:
-    // - may disallow filter lastest continuous trip;
-    // - mind about LIMIT 10000;
-
     const history = results.slice(startIndex);
 
     return json({ icao, count: history.length, history: history });
@@ -237,8 +235,6 @@ async function handleGetHistory(url, env) {
 // ---------------------------------------------------------------------------
 // GET /api/adsb/export — download last 24h of messages as CSV
 // ---------------------------------------------------------------------------
-// TODO:
-// - may allow JSON/CSV;
 async function handleExportCsv(env) {
   const columns = [
     "icao", "altitude", "lat", "lon", "timestamp"

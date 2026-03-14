@@ -538,7 +538,7 @@
         selectedIcao = icao;
 
         try {
-            const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=1440`);
+            const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=1440&gap_minutes=15`);
             if (!resp.ok) return;
             const data = await resp.json();
             
