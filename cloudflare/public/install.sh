@@ -36,7 +36,7 @@ Description=dump1090 ADS-B Decoder
 After=network.target
 
 [Service]
-ExecStart=$INSTALL_DIR/dump1090/dump1090 --net --raw --enable-agc --gain -10
+ExecStart=$INSTALL_DIR/dump1090/dump1090 --net --raw --gain 40
 WorkingDirectory=$INSTALL_DIR/dump1090
 Restart=always
 RestartSec=5
