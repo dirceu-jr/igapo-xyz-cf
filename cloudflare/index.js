@@ -210,17 +210,21 @@ async function handleGetHistory(url, env) {
       .bind(icao, `-${Math.abs(minutes)} minutes`)
       .all();
 
-    // Filter points to only include the latest continuous trip
-    const GAP_THRESHOLD_MS = gapMinutes * 60 * 1000;
+    // When gap_minutes = 0 (default), return all points.
+    // Otherwise, filter to only the latest continuous trip.
     let startIndex = 0;
 
-    for (let i = 1; i < results.length; i++) {
-      const prevTime = new Date(results[i - 1].timestamp).getTime();
-      const currTime = new Date(results[i].timestamp).getTime();
-      
-      if (currTime - prevTime > GAP_THRESHOLD_MS) {
-        // Found a large gap, assume the new trip starts here
-        startIndex = i;
+    if (gapMinutes > 0) {
+      const GAP_THRESHOLD_MS = gapMinutes * 60 * 1000;
+
+      for (let i = 1; i < results.length; i++) {
+        const prevTime = new Date(results[i - 1].timestamp).getTime();
+        const currTime = new Date(results[i].timestamp).getTime();
+
+        if (currTime - prevTime > GAP_THRESHOLD_MS) {
+          // Found a large gap, assume the new trip starts here
+          startIndex = i;
+        }
       }
     }
 
