@@ -1,15 +1,22 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Igapó XYZ — Live ADS-B Map</title>
+    <title>Igapó XYZ — Flight Tracker</title>
     <link rel="icon" type="image/png" href="/favicon.png">
-    <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "6614b06ad4d04f98bcae4424abccd73f"}'></script><!-- End Cloudflare Web Analytics -->
+    <!-- Cloudflare Web Analytics -->
+    <script defer src='https://static.cloudflareinsights.com/beacon.min.js'
+        data-cf-beacon='{"token": "6614b06ad4d04f98bcae4424abccd73f"}'></script><!-- End Cloudflare Web Analytics -->
     <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -38,7 +45,9 @@
             pointer-events: none;
         }
 
-        .header > * { pointer-events: auto; }
+        .header>* {
+            pointer-events: auto;
+        }
 
         .logo {
             display: flex;
@@ -110,8 +119,15 @@
         }
 
         @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.5; }
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.5;
+            }
         }
 
         .aircraft-count {
@@ -246,6 +262,7 @@
         .leaflet-control-attribution a {
             color: #64748b !important;
         }
+
         .airport-tooltip {
             background: rgba(15, 23, 42, 0.9) !important;
             border: 1px solid rgba(100, 116, 139, 0.3) !important;
@@ -266,11 +283,15 @@
             padding: 2px 6px !important;
         }
 
-        .leaflet-tooltip-left:before, .leaflet-tooltip-right:before, .leaflet-tooltip-top:before, .leaflet-tooltip-bottom:before {
+        .leaflet-tooltip-left:before,
+        .leaflet-tooltip-right:before,
+        .leaflet-tooltip-top:before,
+        .leaflet-tooltip-bottom:before {
             border-top-color: rgba(15, 23, 42, 0.9) !important;
         }
     </style>
 </head>
+
 <body>
     <!-- Header -->
     <div class="header">
@@ -278,7 +299,7 @@
             <div class="logo-icon">✈</div>
             <div>
                 <div class="logo-text">Igapó XYZ</div>
-                <div class="logo-sub">ADS-B Live Tracker</div>
+                <div class="logo-sub">Flight Tracker</div>
             </div>
         </div>
         <div class="status-bar">
@@ -303,64 +324,64 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
     <script>
-    // -----------------------------------------------------------------------
-    // Map Setup
-    // -----------------------------------------------------------------------
-    const map = L.map('map', {
-        center: [-25.405088, -49.232002],  // Bacacheri
-        zoom: 10,
-        zoomControl: false,
-        attributionControl: false,
-    });
-
-    L.control.attribution({
-        prefix: '<a href="https://leafletjs.com/" target="_blank">Leaflet</a>'
-    }).addTo(map);
-
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-
-    // Dark tile layer (CartoDB Dark Matter)
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; <a target="_blank" href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a target="_blank" href="https://carto.com/">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 19,
-    }).addTo(map);
-
-    // -----------------------------------------------------------------------
-    // Aircraft SVG icon (airplane silhouette)
-    // -----------------------------------------------------------------------
-    function createAircraftIcon(heading) {
-        const rotation = heading || 0;
-
-        const svg = `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
-
-        return L.divIcon({
-            html: svg,
-            className: 'aircraft-icon',
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
-            popupAnchor: [0, -16],
+        // -----------------------------------------------------------------------
+        // Map Setup
+        // -----------------------------------------------------------------------
+        const map = L.map('map', {
+            center: [-25.405088, -49.232002],  // Bacacheri
+            zoom: 10,
+            zoomControl: false,
+            attributionControl: false,
         });
-    }
 
-    // -----------------------------------------------------------------------
-    // Popup content builder
-    // -----------------------------------------------------------------------
-    function buildPopup(ac) {
-        const callsign    = ac.callsign     || '—';
-        const altitude    = ac.altitude  != null ? ac.altitude.toLocaleString() + ' ft (' + Math.round(ac.altitude * 0.3048).toLocaleString() + ' m)' : '—';
-        const speed       = ac.speed     != null ? Math.round(ac.speed) + ' kts (' + Math.round(ac.speed * 1.852) + ' km/h)' : '—';
-        const heading     = ac.heading   != null ? Math.round(ac.heading) + '°' : '—';
-        const vrate       = ac.vrate     != null ? (ac.vrate > 0 ? '+' : '') + ac.vrate + ' ft/min' : '—';
-        const squawk      = ac.squawk    || '—';
+        L.control.attribution({
+            prefix: '<a href="https://leafletjs.com/" target="_blank">Leaflet</a>'
+        }).addTo(map);
 
-        // Enriched aircraft info
-        const regLine  = ac.registration ? `<div class="popup-registration">${ac.registration}</div>` : '';
-        const typeLine = (ac.type || ac.description)
-            ? `<div class="popup-aircraft-type">${[ac.type, ac.description].filter(Boolean).join(' · ')}</div>`
-            : '';
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-        return `
+        // Dark tile layer (CartoDB Dark Matter)
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=cb1_28w3_1_91e338b49cc6497d9db8b8f6', {
+            attribution: '&copy; <a target="_blank" href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a target="_blank" href="https://carto.com/">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 19,
+        }).addTo(map);
+
+        // -----------------------------------------------------------------------
+        // Aircraft SVG icon (airplane silhouette)
+        // -----------------------------------------------------------------------
+        function createAircraftIcon(heading) {
+            const rotation = heading || 0;
+
+            const svg = `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
+
+            return L.divIcon({
+                html: svg,
+                className: 'aircraft-icon',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+                popupAnchor: [0, -16],
+            });
+        }
+
+        // -----------------------------------------------------------------------
+        // Popup content builder
+        // -----------------------------------------------------------------------
+        function buildPopup(ac) {
+            const callsign = ac.callsign || '—';
+            const altitude = ac.altitude != null ? ac.altitude.toLocaleString() + ' ft (' + Math.round(ac.altitude * 0.3048).toLocaleString() + ' m)' : '—';
+            const speed = ac.speed != null ? Math.round(ac.speed) + ' kts (' + Math.round(ac.speed * 1.852) + ' km/h)' : '—';
+            const heading = ac.heading != null ? Math.round(ac.heading) + '°' : '—';
+            const vrate = ac.vrate != null ? (ac.vrate > 0 ? '+' : '') + ac.vrate + ' ft/min' : '—';
+            const squawk = ac.squawk || '—';
+
+            // Enriched aircraft info
+            const regLine = ac.registration ? `<div class="popup-registration">${ac.registration}</div>` : '';
+            const typeLine = (ac.type || ac.description)
+                ? `<div class="popup-aircraft-type">${[ac.type, ac.description].filter(Boolean).join(' · ')}</div>`
+                : '';
+
+            return `
         <div class="popup-content">
             <div class="popup-callsign">${callsign}</div>
             ${regLine}
@@ -387,220 +408,221 @@
             </div>
             <div class="popup-icao">ICAO ${ac.icao}</div>
         </div>`;
-    }
-
-    // -----------------------------------------------------------------------
-    // State: track markers by ICAO
-    // -----------------------------------------------------------------------
-    const markers = {};  // icao -> L.marker
-
-    // -----------------------------------------------------------------------
-    // Fetch and render
-    // -----------------------------------------------------------------------
-    const REFRESH_INTERVAL = 5000; // ms
-
-    async function fetchAircraft() {
-        try {
-            const resp = await fetch('/api/adsb/latest?seconds=60');
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            const data = await resp.json();
-            updateMap(data.aircraft || []);
-            updateStatus(true, data.count || 0);
-        } catch (err) {
-            console.error('Fetch error:', err);
-            updateStatus(false, 0);
         }
-    }
 
-    function updateMap(aircraft) {
-        const seen = new Set();
+        // -----------------------------------------------------------------------
+        // State: track markers by ICAO
+        // -----------------------------------------------------------------------
+        const markers = {};  // icao -> L.marker
 
-        for (const ac of aircraft) {
-            if (ac.lat == null || ac.lon == null) continue;
+        // -----------------------------------------------------------------------
+        // Fetch and render
+        // -----------------------------------------------------------------------
+        const REFRESH_INTERVAL = 5000; // ms
 
-            seen.add(ac.icao);
-            const icon = createAircraftIcon(ac.heading);
-
-            if (markers[ac.icao]) {
-                // Smoothly update position
-                markers[ac.icao].setLatLng([ac.lat, ac.lon]);
-                markers[ac.icao].setIcon(icon);
-                markers[ac.icao].setPopupContent(buildPopup(ac));
-                markers[ac.icao].setTooltipContent(ac.callsign || '—');
-                
-                // Append point to history trail if selected (before updating _lastPos)
-                appendPath(ac);
-                markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
-            } else {
-                // New aircraft
-                const marker = L.marker([ac.lat, ac.lon], { icon })
-                    .bindPopup(buildPopup(ac), { maxWidth: 280 })
-                    .bindTooltip(ac.callsign || '—', {
-                        permanent: false,
-                        direction: 'top',
-                        offset: [0, -20],
-                        className: 'aircraft-tooltip'
-                    })
-                    .on('click', () => {
-                         fetchHistory(ac.icao);
-                    })
-                    .addTo(map);
-                
-                // Initialize last position
-                marker._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
-                markers[ac.icao] = marker;
+        async function fetchAircraft() {
+            try {
+                const resp = await fetch('/api/adsb/latest?seconds=60');
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                updateMap(data.aircraft || []);
+                updateStatus(true, data.count || 0);
+            } catch (err) {
+                console.error('Fetch error:', err);
+                updateStatus(false, 0);
             }
         }
 
-        // Remove aircraft that are no longer in the data
-        for (const icao of Object.keys(markers)) {
-            if (!seen.has(icao)) {
-                map.removeLayer(markers[icao]);
-                delete markers[icao];
+        function updateMap(aircraft) {
+            const seen = new Set();
 
-                if (selectedIcao === icao) {
-                    currentPathLayers.forEach(l => map.removeLayer(l));
-                    currentPathLayers = [];
-                    selectedIcao = null;
+            for (const ac of aircraft) {
+                if (ac.lat == null || ac.lon == null) continue;
+
+                seen.add(ac.icao);
+                const icon = createAircraftIcon(ac.heading);
+
+                if (markers[ac.icao]) {
+                    // Smoothly update position
+                    markers[ac.icao].setLatLng([ac.lat, ac.lon]);
+                    markers[ac.icao].setIcon(icon);
+                    markers[ac.icao].setPopupContent(buildPopup(ac));
+                    markers[ac.icao].setTooltipContent(ac.callsign || '—');
+
+                    // Append point to history trail if selected (before updating _lastPos)
+                    appendPath(ac);
+                    markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
+                } else {
+                    // New aircraft
+                    const marker = L.marker([ac.lat, ac.lon], { icon })
+                        .bindPopup(buildPopup(ac), { maxWidth: 280 })
+                        .bindTooltip(ac.callsign || '—', {
+                            permanent: false,
+                            direction: 'top',
+                            offset: [0, -20],
+                            className: 'aircraft-tooltip'
+                        })
+                        .on('click', () => {
+                            fetchHistory(ac.icao);
+                        })
+                        .addTo(map);
+
+                    // Initialize last position
+                    marker._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
+                    markers[ac.icao] = marker;
+                }
+            }
+
+            // Remove aircraft that are no longer in the data
+            for (const icao of Object.keys(markers)) {
+                if (!seen.has(icao)) {
+                    map.removeLayer(markers[icao]);
+                    delete markers[icao];
+
+                    if (selectedIcao === icao) {
+                        currentPathLayers.forEach(l => map.removeLayer(l));
+                        currentPathLayers = [];
+                        selectedIcao = null;
+                    }
                 }
             }
         }
-    }
 
-    function updateStatus(online, count) {
-        const dot = document.getElementById('statusDot');
-        const text = document.getElementById('statusText');
-        const countEl = document.getElementById('aircraftCount');
+        function updateStatus(online, count) {
+            const dot = document.getElementById('statusDot');
+            const text = document.getElementById('statusText');
+            const countEl = document.getElementById('aircraftCount');
 
-        if (online) {
-            dot.classList.remove('offline');
-            text.textContent = 'Live';
-            countEl.textContent = count;
-        } else {
-            dot.classList.add('offline');
-            text.textContent = 'Offline';
+            if (online) {
+                dot.classList.remove('offline');
+                text.textContent = 'Live';
+                countEl.textContent = count;
+            } else {
+                dot.classList.add('offline');
+                text.textContent = 'Offline';
+            }
         }
-    }
 
-    // -----------------------------------------------------------------------
-    // Airports
-    // -----------------------------------------------------------------------
-    async function fetchAirports() {
-        try {
-            const resp = await fetch('/airports.json');
-            if (!resp.ok) throw new Error('Failed to load airports');
-            const airports = await resp.json();
-            
-            for (const ap of airports) {
-                if (!ap.lat || !ap.lon) continue;
-                
-                L.circleMarker([ap.lat, ap.lon], {
-                    radius: 5,
-                    color: '#475569',
-                    fillColor: '#94a3b8',
-                    fillOpacity: 0.6,
-                    weight: 1
-                })
-                .bindTooltip(`
+        // -----------------------------------------------------------------------
+        // Airports
+        // -----------------------------------------------------------------------
+        async function fetchAirports() {
+            try {
+                const resp = await fetch('/airports.json');
+                if (!resp.ok) throw new Error('Failed to load airports');
+                const airports = await resp.json();
+
+                for (const ap of airports) {
+                    if (!ap.lat || !ap.lon) continue;
+
+                    L.circleMarker([ap.lat, ap.lon], {
+                        radius: 5,
+                        color: '#475569',
+                        fillColor: '#94a3b8',
+                        fillOpacity: 0.6,
+                        weight: 1
+                    })
+                        .bindTooltip(`
                     <div style="text-align: center;">
                         <div style="font-weight: 700; color: #e2e8f0; font-size: 13px;">${ap.iata_code}</div>
                         <div style="font-size: 11px; color: #cbd5e1;">${ap.name}</div>
                         <div style="font-size: 10px; color: #64748b; margin-top: 2px;">${ap.gps_code}</div>
                     </div>
                 `, {
-                    direction: 'top',
-                    className: 'airport-tooltip',
-                    opacity: 1
-                })
-                .addTo(map);
+                            direction: 'top',
+                            className: 'airport-tooltip',
+                            opacity: 1
+                        })
+                        .addTo(map);
+                }
+            } catch (err) {
+                console.error('Airport fetch error:', err);
             }
-        } catch (err) {
-            console.error('Airport fetch error:', err);
         }
-    }
 
-    // -----------------------------------------------------------------------
-    // Flight Path History
-    // -----------------------------------------------------------------------
-    let currentPathLayers = [];
-    let selectedIcao = null;
+        // -----------------------------------------------------------------------
+        // Flight Path History
+        // -----------------------------------------------------------------------
+        let currentPathLayers = [];
+        let selectedIcao = null;
 
-    map.on('click', () => {
-        currentPathLayers.forEach(l => map.removeLayer(l));
-        currentPathLayers = [];
-        selectedIcao = null;
-    });
+        map.on('click', () => {
+            currentPathLayers.forEach(l => map.removeLayer(l));
+            currentPathLayers = [];
+            selectedIcao = null;
+        });
 
-    async function fetchHistory(icao) {
-        // Clear previous path
-        currentPathLayers.forEach(l => map.removeLayer(l));
-        currentPathLayers = [];
-        selectedIcao = icao;
+        async function fetchHistory(icao) {
+            // Clear previous path
+            currentPathLayers.forEach(l => map.removeLayer(l));
+            currentPathLayers = [];
+            selectedIcao = icao;
 
-        try {
-            const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=1440&gap_minutes=15`);
-            if (!resp.ok) return;
-            const data = await resp.json();
-            
-            if (selectedIcao !== icao) return; // Switched aircraft
+            try {
+                const resp = await fetch(`/api/adsb/history?icao=${icao}&minutes=1440&gap_minutes=15`);
+                if (!resp.ok) return;
+                const data = await resp.json();
 
-            if (!data.history || data.history.length < 2) return;
+                if (selectedIcao !== icao) return; // Switched aircraft
 
-            // Draw full history
-            for (let i = 0; i < data.history.length - 1; i++) {
-                drawSegment(data.history[i], data.history[i+1]);
+                if (!data.history || data.history.length < 2) return;
+
+                // Draw full history
+                for (let i = 0; i < data.history.length - 1; i++) {
+                    drawSegment(data.history[i], data.history[i + 1]);
+                }
+            } catch (err) {
+                console.error('History fetch error:', err);
             }
-        } catch (err) {
-            console.error('History fetch error:', err);
         }
-    }
 
-    function appendPath(ac) {
-        if (selectedIcao !== ac.icao) return;
-        if (!markers[ac.icao]) return;
+        function appendPath(ac) {
+            if (selectedIcao !== ac.icao) return;
+            if (!markers[ac.icao]) return;
 
-        // If we have a previous point, draw a segment to the new one
-        // We can approximate the previous point from the last segment, or just
-        // rely on the marker's previous position if we tracked it.
-        // Simplified: The next fetchHistory would fill it, but to do it live:
-        
-        // We need the *last* known position to draw a line to *current* (ac).
-        // Let's store the last position in the marker object or a separate map.
-        const lastPos = markers[ac.icao]._lastPos;
-        if (lastPos) {
-            drawSegment(lastPos, { lat: ac.lat, lon: ac.lon, altitude: ac.altitude });
+            // If we have a previous point, draw a segment to the new one
+            // We can approximate the previous point from the last segment, or just
+            // rely on the marker's previous position if we tracked it.
+            // Simplified: The next fetchHistory would fill it, but to do it live:
+
+            // We need the *last* known position to draw a line to *current* (ac).
+            // Let's store the last position in the marker object or a separate map.
+            const lastPos = markers[ac.icao]._lastPos;
+            if (lastPos) {
+                drawSegment(lastPos, { lat: ac.lat, lon: ac.lon, altitude: ac.altitude });
+            }
+            // Update last pos
+            markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
         }
-        // Update last pos
-        markers[ac.icao]._lastPos = { lat: ac.lat, lon: ac.lon, altitude: ac.altitude };
-    }
 
-    function drawSegment(p1, p2) {
-        const alt = p1.altitude || 0;
-        let color;
-        
-        // precise altitude coloring
-        if (alt < 2000) color = '#f1f5f9';       // White (Ground/Very Low)
-        else if (alt < 10000) color = '#22c55e'; // Green (Low)
-        else if (alt < 25000) color = '#3b82f6'; // Blue (Mid)
-        else if (alt < 40000) color = '#8b5cf6'; // Violet (High)
-        else color = '#ef4444';                  // Red (Very High > 40k)
+        function drawSegment(p1, p2) {
+            const alt = p1.altitude || 0;
+            let color;
 
-        const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
-            color: color,
-            weight: 3,
-            opacity: 0.8,
-            interactive: false
-        }).addTo(map);
-        
-        currentPathLayers.push(segment);
-    }
+            // precise altitude coloring
+            if (alt < 2000) color = '#f1f5f9';       // White (Ground/Very Low)
+            else if (alt < 10000) color = '#22c55e'; // Green (Low)
+            else if (alt < 25000) color = '#3b82f6'; // Blue (Mid)
+            else if (alt < 40000) color = '#8b5cf6'; // Violet (High)
+            else color = '#ef4444';                  // Red (Very High > 40k)
 
-    // -----------------------------------------------------------------------
-    // Start
-    // -----------------------------------------------------------------------
-    fetchAirports();
-    fetchAircraft();
-    setInterval(fetchAircraft, REFRESH_INTERVAL);
+            const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
+                color: color,
+                weight: 3,
+                opacity: 0.8,
+                interactive: false
+            }).addTo(map);
+
+            currentPathLayers.push(segment);
+        }
+
+        // -----------------------------------------------------------------------
+        // Start
+        // -----------------------------------------------------------------------
+        fetchAirports();
+        fetchAircraft();
+        setInterval(fetchAircraft, REFRESH_INTERVAL);
     </script>
 </body>
+
 </html>
