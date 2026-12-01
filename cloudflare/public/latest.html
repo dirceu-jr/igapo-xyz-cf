@@ -348,6 +348,13 @@
         return d.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
     }
 
+    function parseUtcTimestamp(raw) {
+        if (!raw) return NaN;
+        const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
+        const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(normalized);
+        return Date.parse(hasZone ? normalized : `${normalized}Z`);
+    }
+
     // Parse CSV from /api/adsb/export
     // Columns: icao, altitude, lat, lon, timestamp
     function parseCSV(text) {
@@ -373,7 +380,7 @@
                 const alt = altStr ? parseInt(altStr) : null;
                 const lat = parseFloat(latStr);
                 const lon = parseFloat(lonStr);
-                const time = new Date(timestamp).getTime();
+                const time = parseUtcTimestamp(timestamp);
                 
                 if (isNaN(lat) || isNaN(lon) || isNaN(time)) continue;
                 

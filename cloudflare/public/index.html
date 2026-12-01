@@ -1357,13 +1357,22 @@
                 clearInterval(refreshTimerId);
                 refreshTimerId = null;
             }
-            if (settings.autoRefresh) {
+            if (settings.autoRefresh && document.visibilityState === 'visible') {
                 refreshTimerId = setInterval(fetchAircraft, REFRESH_INTERVAL);
+            }
+            if (settings.autoRefresh) {
                 infoPanel.innerHTML = 'Auto-refreshes every <kbd>5s</kbd> · Click an aircraft for details';
             } else {
                 infoPanel.textContent = 'Auto-refresh paused · Click an aircraft for details';
             }
         }
+
+        document.addEventListener('visibilitychange', () => {
+            syncAutoRefresh();
+            if (document.visibilityState === 'visible' && settings.autoRefresh) {
+                fetchAircraft();
+            }
+        });
 
         toggleCallsigns.checked = settings.alwaysShowCallsigns;
         toggleAirports.checked = settings.showAirports;
