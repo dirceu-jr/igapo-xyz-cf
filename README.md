@@ -1,6 +1,6 @@
 # Igapó XYZ
 
-Brazilian ADS-B flight tracking system built with an **RTL-SDR + Raspberry Pi 3 B+** receiver, a **Python** SBS/Basestation reader, and a **Cloudflare Workers + D1** backend & map UI.
+hobbyist ADS-B flight tracking system built with an **RTL-SDR + Raspberry Pi 3 B+** receiver, a **Python** SBS/Basestation reader, and a **Cloudflare Workers + D1** backend & map UI.
 
 ## Architecture
 
