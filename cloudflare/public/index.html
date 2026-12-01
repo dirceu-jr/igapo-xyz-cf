@@ -215,13 +215,30 @@
             margin-bottom: 10px;
         }
 
-        .popup-route-airline {
+        .popup-route-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        .popup-route-tag {
             font-size: 10px;
             font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.05em;
+            color: #64748b;
+            white-space: nowrap;
+        }
+
+        .popup-route-airline {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
             color: #94a3b8;
-            margin-bottom: 4px;
+            text-align: right;
         }
 
         .popup-route-codes {
@@ -809,7 +826,7 @@
             if (!key) return '';
 
             if (routeInFlight.has(key) && !routeCache.has(key)) {
-                return '<div class="popup-route-loading">Loading route…</div>';
+                return '<div class="popup-route-loading">Loading probable route…</div>';
             }
 
             const route = routeCache.get(key);
@@ -822,7 +839,7 @@
             const origCity = orig.municipality || orig.name || '';
             const destCity = dest.municipality || dest.name || '';
             const airlineName = route.airline?.name
-                ? `<div class="popup-route-airline">${escapeHtml(route.airline.name)}</div>`
+                ? `<span class="popup-route-airline">${escapeHtml(route.airline.name)}</span>`
                 : '';
             const citiesRow = (origCity || destCity)
                 ? `<div class="popup-route-cities"><span>${escapeHtml(origCity)}</span><span>${escapeHtml(destCity)}</span></div>`
@@ -830,7 +847,10 @@
 
             return `
         <div class="popup-route">
-            ${airlineName}
+            <div class="popup-route-header">
+                <span class="popup-route-tag">Probable route</span>
+                ${airlineName}
+            </div>
             <div class="popup-route-codes">
                 <span>${escapeHtml(origCode)}</span>
                 <span class="popup-route-arrow" aria-hidden="true">→</span>
