@@ -16,7 +16,6 @@ import logging
 import os
 import random
 import socket
-import sys
 import time
 from datetime import datetime, timezone
 from typing import Optional
