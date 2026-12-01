@@ -7,9 +7,7 @@ batches them, and uploads to a Cloudflare Worker endpoint.
 
 Usage:
     python adsb_reader.py                   # Normal mode (needs dump1090)
-    python adsb_reader.py --simulate        # Generate fake data (no hardware)
     python adsb_reader.py --dry-run         # Print instead of uploading
-    python adsb_reader.py --simulate --dry-run  # Full offline demo
 """
 
 import argparse
@@ -251,90 +249,12 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
 
 
 # ---------------------------------------------------------------------------
-# Simulation mode
-# ---------------------------------------------------------------------------
-
-# Realistic Brazilian airlines and airports for simulation
-BRAZILIAN_AIRLINES = [
-    ("GLO", "GOL"),       # GOL Linhas Aéreas
-    ("TAM", "LATAM"),     # LATAM Brasil
-    ("AZU", "AZUL"),      # Azul Linhas Aéreas
-    ("VBR", "VOEPASS"),   # VOEPASS
-    ("PTB", "MAP"),       # MAP Linhas Aéreas
-]
-
-# Brazilian cities / airports — approximate coordinates
-BRAZILIAN_AIRPORTS = [
-    ("SBGR", -23.4356, -46.4731),   # Guarulhos / São Paulo
-    ("SBBR", -15.8711, -47.9186),   # Brasília
-    ("SBGL", -22.8100, -43.2506),   # Galeão / Rio de Janeiro
-    ("SBCF", -19.6244, -43.9719),   # Confins / Belo Horizonte
-    ("SBSV", -12.9086, -38.3225),   # Salvador
-    ("SBRF", -8.1264, -34.9236),    # Recife
-    ("SBPA", -29.9944, -51.1714),   # Porto Alegre
-    ("SBCT", -25.5285, -49.1758),   # Curitiba
-    ("SBEG", -3.0386, -60.0497),    # Manaus
-    ("SBBE", -1.3792, -48.4764),    # Belém
-    ("SBFL", -27.6703, -48.5525),   # Florianópolis
-    ("SBFZ", -3.7763, -38.5326),    # Fortaleza
-]
-
-
-def generate_simulated_aircraft(n: int = 8) -> list[dict]:
-    """Generate N simulated aircraft with random positions over Brazil."""
-    aircraft = []
-    for i in range(n):
-        airline_code, airline_name = random.choice(BRAZILIAN_AIRLINES)
-        flight_num = random.randint(1000, 9999)
-        origin = random.choice(BRAZILIAN_AIRPORTS)
-        dest = random.choice([a for a in BRAZILIAN_AIRPORTS if a[0] != origin[0]])
-
-        # Random position between origin and destination
-        t = random.random()
-        lat = origin[1] + t * (dest[1] - origin[1]) + random.gauss(0, 0.5)
-        lon = origin[2] + t * (dest[2] - origin[2]) + random.gauss(0, 0.5)
-
-        aircraft.append({
-            "icao": f"{random.randint(0xE40000, 0xE7FFFF):06X}",  # Brazilian ICAO range
-            "callsign": f"{airline_code}{flight_num}",
-            "altitude": random.randint(10000, 41000),
-            "lat": round(lat, 4),
-            "lon": round(lon, 4),
-            "speed": round(random.uniform(250, 530), 1),
-            "heading": round(random.uniform(0, 360), 1),
-            "vrate": random.choice([0, 0, 0, random.randint(-2000, 2000)]),
-            "squawk": f"{random.randint(1000, 7777):04d}",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
-    return aircraft
-
-
-def run_simulation(dry_run: bool = False):
-    """Generate synthetic ADS-B data for testing without hardware."""
-    log.info("Simulation mode — generating synthetic ADS-B data every %ds", BATCH_INTERVAL)
-    try:
-        while True:
-            n_aircraft = random.randint(3, 12)
-            messages = generate_simulated_aircraft(n_aircraft)
-            log.info("Generated %d simulated aircraft", len(messages))
-            upload_batch(messages, dry_run=dry_run)
-            time.sleep(BATCH_INTERVAL)
-    except KeyboardInterrupt:
-        log.info("Simulation stopped")
-
-
-# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(
         description="Igapó XYZ — ADS-B reader for RTL-SDR + Cloudflare Workers",
-    )
-    parser.add_argument(
-        "--simulate",
-        action="store_true",
-        help="Generate synthetic ADS-B data instead of connecting to dump1090",
     )
     parser.add_argument(
         "--dry-run",
@@ -358,10 +278,7 @@ def main():
     log.info("Worker URL: %s", WORKER_URL)
     log.info("Batch: %d messages or %ds interval", BATCH_SIZE, BATCH_INTERVAL)
 
-    if args.simulate:
-        run_simulation(dry_run=args.dry_run)
-    else:
-        read_dump1090(args.host, args.port, dry_run=args.dry_run)
+    read_dump1090(args.host, args.port, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":
