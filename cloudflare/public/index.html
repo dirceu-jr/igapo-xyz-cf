@@ -207,6 +207,58 @@
             margin-bottom: 8px;
         }
 
+        .popup-route {
+            background: rgba(30, 41, 59, 0.7);
+            border: 1px solid rgba(100, 116, 139, 0.22);
+            border-radius: 8px;
+            padding: 8px 10px;
+            margin-bottom: 10px;
+        }
+
+        .popup-route-airline {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #94a3b8;
+            margin-bottom: 4px;
+        }
+
+        .popup-route-codes {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 15px;
+            font-weight: 700;
+            color: #f8fafc;
+            letter-spacing: 0.04em;
+        }
+
+        .popup-route-arrow {
+            color: #06b6d4;
+            font-size: 13px;
+        }
+
+        .popup-route-cities {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            margin-top: 2px;
+            font-size: 11px;
+            color: #94a3b8;
+        }
+
+        .popup-route-cities span:last-child {
+            text-align: right;
+        }
+
+        .popup-route-loading {
+            font-size: 11px;
+            color: #64748b;
+            margin-bottom: 8px;
+        }
+
         .popup-callsign {
             font-size: 16px;
             font-weight: 700;
@@ -737,27 +789,120 @@
         }
 
         // -----------------------------------------------------------------------
-        // Popup content builder
+        // Route lookup (adsbdb) & Popup content builder
         // -----------------------------------------------------------------------
+        const routeCache = new Map();     // CALLSIGN -> flightroute | null
+        const routeInFlight = new Map();  // CALLSIGN -> Promise
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, (ch) => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;',
+            }[ch]));
+        }
+
+        function buildRouteHtml(callsignRaw) {
+            const key = (callsignRaw || '').trim().toUpperCase();
+            if (!key) return '';
+
+            if (routeInFlight.has(key) && !routeCache.has(key)) {
+                return '<div class="popup-route-loading">Loading route…</div>';
+            }
+
+            const route = routeCache.get(key);
+            if (!route || (!route.origin && !route.destination)) return '';
+
+            const orig = route.origin || {};
+            const dest = route.destination || {};
+            const origCode = orig.iata_code || orig.icao_code || '—';
+            const destCode = dest.iata_code || dest.icao_code || '—';
+            const origCity = orig.municipality || orig.name || '';
+            const destCity = dest.municipality || dest.name || '';
+            const airlineName = route.airline?.name
+                ? `<div class="popup-route-airline">${escapeHtml(route.airline.name)}</div>`
+                : '';
+            const citiesRow = (origCity || destCity)
+                ? `<div class="popup-route-cities"><span>${escapeHtml(origCity)}</span><span>${escapeHtml(destCity)}</span></div>`
+                : '';
+
+            return `
+        <div class="popup-route">
+            ${airlineName}
+            <div class="popup-route-codes">
+                <span>${escapeHtml(origCode)}</span>
+                <span class="popup-route-arrow" aria-hidden="true">→</span>
+                <span>${escapeHtml(destCode)}</span>
+            </div>
+            ${citiesRow}
+        </div>`;
+        }
+
+        async function fetchRoute(ac) {
+            const key = (ac?.callsign || '').trim().toUpperCase();
+            if (!key || routeCache.has(key)) return;
+
+            let promise = routeInFlight.get(key);
+            if (!promise) {
+                promise = (async () => {
+                    try {
+                        const resp = await fetch(
+                            `https://api.adsbdb.com/v0/callsign/${encodeURIComponent(key)}`,
+                            { signal: AbortSignal.timeout(5000) }
+                        );
+                        if (resp.status === 404) {
+                            routeCache.set(key, null);
+                            return;
+                        }
+                        if (!resp.ok) return;
+                        const data = await resp.json();
+                        routeCache.set(key, data?.response?.flightroute || null);
+                    } catch (err) {
+                        console.error('Route fetch error:', err);
+                    } finally {
+                        routeInFlight.delete(key);
+                    }
+                })();
+                routeInFlight.set(key, promise);
+            }
+
+            // Refresh immediately to show "Loading route…" if this is a fresh request
+            const marker = markers[ac.icao];
+            if (marker) {
+                marker.setPopupContent(buildPopup(marker._ac || ac));
+            }
+
+            await promise;
+
+            const updatedMarker = markers[ac.icao];
+            if (updatedMarker) {
+                updatedMarker.setPopupContent(buildPopup(updatedMarker._ac || ac));
+            }
+        }
+
         function buildPopup(ac) {
-            const callsign = ac.callsign || '—';
+            const callsign = escapeHtml(ac.callsign || '—');
             const altitude = ac.altitude != null ? ac.altitude.toLocaleString() + ' ft (' + Math.round(ac.altitude * 0.3048).toLocaleString() + ' m)' : '—';
             const speed = ac.speed != null ? Math.round(ac.speed) + ' kts (' + Math.round(ac.speed * 1.852) + ' km/h)' : '—';
             const heading = ac.heading != null ? Math.round(ac.heading) + '°' : '—';
             const vrate = ac.vrate != null ? (ac.vrate > 0 ? '+' : '') + ac.vrate + ' ft/min' : '—';
-            const squawk = ac.squawk || '—';
+            const squawk = escapeHtml(ac.squawk || '—');
 
             // Enriched aircraft info
-            const regLine = ac.registration ? `<div class="popup-registration">${ac.registration}</div>` : '';
+            const regLine = ac.registration ? `<div class="popup-registration">${escapeHtml(ac.registration)}</div>` : '';
             const typeLine = (ac.type || ac.description)
-                ? `<div class="popup-aircraft-type">${[ac.type, ac.description].filter(Boolean).join(' · ')}</div>`
+                ? `<div class="popup-aircraft-type">${escapeHtml([ac.type, ac.description].filter(Boolean).join(' · '))}</div>`
                 : '';
+            const routeBlock = buildRouteHtml(ac.callsign);
 
             return `
         <div class="popup-content">
             <div class="popup-callsign">${callsign}</div>
             ${regLine}
             ${typeLine}
+            ${routeBlock}
             <div class="popup-row">
                 <span class="popup-label">Altitude</span>
                 <span class="popup-value">${altitude}</span>
@@ -778,7 +923,7 @@
                 <span class="popup-label">Squawk</span>
                 <span class="popup-value">${squawk}</span>
             </div>
-            <div class="popup-icao">ICAO ${ac.icao}</div>
+            <div class="popup-icao">ICAO ${escapeHtml(ac.icao)}</div>
         </div>`;
         }
 
@@ -973,7 +1118,9 @@
                     const marker = L.marker([ac.lat, ac.lon], { icon })
                         .bindPopup(buildPopup(ac), { maxWidth: 280 })
                         .on('click', () => {
-                            fetchHistory(ac.icao);
+                            const currentAc = marker._ac || ac;
+                            fetchHistory(currentAc.icao);
+                            fetchRoute(currentAc);
                         })
                         .addTo(map);
 
