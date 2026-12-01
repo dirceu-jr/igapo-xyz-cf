@@ -136,6 +136,13 @@
             font-variant-numeric: tabular-nums;
         }
 
+        .clock-text {
+            color: #e2e8f0;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
         /* ---- Info panel (bottom-left) ---- */
         .info-panel {
             position: fixed;
@@ -556,6 +563,17 @@
             .sidebar-toggle-label {
                 display: none;
             }
+
+            .status-bar {
+                gap: 8px;
+                flex-wrap: wrap;
+                justify-content: flex-end;
+            }
+
+            .clock-badge {
+                font-size: 11px;
+                padding: 4px 10px;
+            }
         }
     </style>
 </head>
@@ -650,6 +668,9 @@
             </div>
         </div>
         <div class="status-bar">
+            <div class="status-badge clock-badge">
+                <time id="clockDisplay" class="clock-text"></time>
+            </div>
             <div class="status-badge">
                 <div class="status-dot" id="statusDot"></div>
                 <span id="statusText">Connecting…</span>
@@ -1176,8 +1197,30 @@
         });
 
         // -----------------------------------------------------------------------
+        // Live Clock
+        // -----------------------------------------------------------------------
+        const clockDisplay = document.getElementById('clockDisplay');
+        const clockFormatter = new Intl.DateTimeFormat(undefined, {
+            year: 'numeric',
+            month: 'short',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+        });
+
+        function updateClock() {
+            const now = new Date();
+            clockDisplay.textContent = clockFormatter.format(now);
+            clockDisplay.dateTime = now.toISOString();
+            setTimeout(updateClock, 1000 - (now.getMilliseconds()) + 10);
+        }
+
+        // -----------------------------------------------------------------------
         // Start
         // -----------------------------------------------------------------------
+        updateClock();
         syncAutoRefresh();
         fetchAirports();
         fetchAircraft();
