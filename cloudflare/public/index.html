@@ -386,7 +386,8 @@
             gap: 12px;
         }
 
-        .sidebar-toggle {
+        .sidebar-toggle,
+        .fullscreen-btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -406,12 +407,23 @@
             transition: background 0.15s ease, border-color 0.15s ease;
         }
 
-        .sidebar-toggle:hover {
+        .fullscreen-btn {
+            padding: 6px;
+        }
+
+        .fullscreen-btn[hidden],
+        .fullscreen-btn svg[hidden] {
+            display: none;
+        }
+
+        .sidebar-toggle:hover,
+        .fullscreen-btn:hover {
             background: rgba(51, 65, 85, 0.9);
             border-color: rgba(148, 163, 184, 0.4);
         }
 
         .sidebar-toggle:focus-visible,
+        .fullscreen-btn:focus-visible,
         .drawer-close:focus-visible {
             outline: 3px solid #06b6d4;
             outline-offset: 3px;
@@ -748,6 +760,20 @@
                 <span class="aircraft-count" id="aircraftCount">0</span>
                 <span>aircraft</span>
             </div>
+            <button type="button" id="fullscreenBtn" class="fullscreen-btn" aria-label="Enter full screen" aria-pressed="false">
+                <svg id="fullscreenEnterIcon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <svg id="fullscreenExitIcon" hidden aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 14 10 14 10 20"></polyline>
+                    <polyline points="20 10 14 10 14 4"></polyline>
+                    <line x1="14" y1="10" x2="21" y2="3"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+            </button>
         </div>
     </header>
 
@@ -1363,6 +1389,61 @@
                 fetchAircraft();
             }
         });
+
+        // -----------------------------------------------------------------------
+        // Fullscreen Toggle
+        // -----------------------------------------------------------------------
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const fullscreenEnterIcon = document.getElementById('fullscreenEnterIcon');
+        const fullscreenExitIcon = document.getElementById('fullscreenExitIcon');
+        const fullscreenSupported = Boolean(
+            document.fullscreenEnabled || document.webkitFullscreenEnabled
+        );
+
+        function isFullscreenActive() {
+            return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        }
+
+        function syncFullscreenUi() {
+            const active = isFullscreenActive();
+            fullscreenBtn.setAttribute('aria-pressed', String(active));
+            fullscreenBtn.setAttribute('aria-label', active ? 'Exit full screen' : 'Enter full screen');
+            fullscreenEnterIcon.hidden = active;
+            fullscreenExitIcon.hidden = !active;
+        }
+
+        if (!fullscreenSupported) {
+            fullscreenBtn.hidden = true;
+        } else {
+            fullscreenBtn.addEventListener('click', async () => {
+                try {
+                    if (isFullscreenActive()) {
+                        if (document.exitFullscreen) {
+                            await document.exitFullscreen();
+                        } else if (document.webkitExitFullscreen) {
+                            document.webkitExitFullscreen();
+                        }
+                    } else {
+                        const root = document.documentElement;
+                        if (root.requestFullscreen) {
+                            await root.requestFullscreen();
+                        } else if (root.webkitRequestFullscreen) {
+                            root.webkitRequestFullscreen();
+                        }
+                    }
+                } catch (err) {
+                    console.error('Fullscreen toggle error:', err);
+                }
+            });
+
+            const onFullscreenChange = () => {
+                syncFullscreenUi();
+                setTimeout(() => map.invalidateSize(), 100);
+            };
+            document.addEventListener('fullscreenchange', onFullscreenChange);
+            document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+            syncFullscreenUi();
+        }
 
         // -----------------------------------------------------------------------
         // Live Clock
