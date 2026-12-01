@@ -775,9 +775,10 @@
             attributionControl: false,
         });
 
-        L.control.attribution({
+        const attribution = L.control.attribution({
             prefix: '<a href="https://leafletjs.com/" target="_blank">Leaflet</a>'
         }).addTo(map);
+        attribution.addAttribution('<a target="_blank" rel="noopener" href="https://www.adsbdb.com/">adsbdb</a>');
 
         L.control.zoom({ position: 'bottomright' }).addTo(map);
 
