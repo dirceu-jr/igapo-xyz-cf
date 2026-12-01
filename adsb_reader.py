@@ -103,7 +103,7 @@ def parse_sbs_line(line: str) -> Optional[dict]:
             pass  # keep the default "now"
     timestamp = ts.isoformat()
 
-    return {
+    msg = {
         "icao": icao,
         "callsign": parts[10].strip() or None,
         "altitude": _safe_int(parts[11]),
@@ -115,6 +115,75 @@ def parse_sbs_line(line: str) -> Optional[dict]:
         "squawk": parts[17].strip() or None,
         "timestamp": timestamp,
     }
+
+    if not any(msg[field] is not None for field in TELEMETRY_FIELDS):
+        return None
+
+    return msg
+
+
+TELEMETRY_FIELDS = (
+    "callsign",
+    "altitude",
+    "lat",
+    "lon",
+    "speed",
+    "heading",
+    "vrate",
+    "squawk",
+)
+
+
+def _merge_fields(target: dict, source: dict, overwrite: bool) -> None:
+    """Copy non-None telemetry fields from source into target."""
+    for field in TELEMETRY_FIELDS:
+        val = source[field]
+        if val is not None and (overwrite or target[field] is None):
+            target[field] = val
+
+
+def coalesce_messages(messages: list[dict]) -> list[dict]:
+    """Merge fragmented SBS messages within a batch to minimize D1 writes.
+
+    1. Combines multiple MSG types for the same (icao, timestamp) second.
+    2. Folds position-less updates (callsign, speed, squawk, etc.) for an ICAO
+       into its next position message in the batch, or into a single summary
+       message if no later position arrives.
+    """
+    if len(messages) <= 1:
+        return list(messages)
+
+    by_second: dict[tuple[str, str], dict] = {}
+    for msg in messages:
+        key = (msg["icao"], msg["timestamp"])
+        existing = by_second.get(key)
+        if existing is None:
+            by_second[key] = dict(msg)
+        else:
+            _merge_fields(existing, msg, overwrite=True)
+
+    result: list[dict] = []
+    pending_non_pos: dict[str, dict] = {}
+
+    for msg in by_second.values():
+        icao = msg["icao"]
+        has_pos = msg["lat"] is not None and msg["lon"] is not None
+
+        if has_pos:
+            pending = pending_non_pos.pop(icao, None)
+            if pending is not None:
+                _merge_fields(msg, pending, overwrite=False)
+            result.append(msg)
+        else:
+            pending = pending_non_pos.get(icao)
+            if pending is None:
+                pending_non_pos[icao] = msg
+            else:
+                _merge_fields(pending, msg, overwrite=True)
+                pending["timestamp"] = msg["timestamp"]
+
+    result.extend(pending_non_pos.values())
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +271,7 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
                     except socket.timeout:
                         # No data within timeout — flush whatever we have
                         if batch:
-                            upload_batch(batch, dry_run=dry_run)
+                            upload_batch(coalesce_messages(batch), dry_run=dry_run)
                             batch.clear()
                             last_flush = time.monotonic()
                         continue
@@ -218,12 +287,17 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
                         if msg:
                             batch.append(msg)
 
+                    # Coalesce before checking size threshold so fragmented SBS
+                    # lines for the same aircraft don't trigger premature flushes.
+                    if len(batch) >= BATCH_SIZE:
+                        batch = coalesce_messages(batch)
+
                     # Flush batch by size or time
                     now = time.monotonic()
                     if len(batch) >= BATCH_SIZE or (
                         batch and now - last_flush >= BATCH_INTERVAL
                     ):
-                        upload_batch(batch, dry_run=dry_run)
+                        upload_batch(coalesce_messages(batch), dry_run=dry_run)
                         batch.clear()
                         last_flush = now
 
@@ -239,7 +313,7 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
         except KeyboardInterrupt:
             log.info("Interrupted — flushing remaining %d messages", len(batch))
             if batch:
-                upload_batch(batch, dry_run=dry_run)
+                upload_batch(coalesce_messages(batch), dry_run=dry_run)
                 batch.clear()
             break
 
