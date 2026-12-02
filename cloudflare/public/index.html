@@ -269,10 +269,10 @@
         }
 
         .popup-route-cities {
-            display: flex;
-            justify-content: space-between;
-            gap: 10px;
-            margin-top: 2px;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 12px;
+            margin-top: 4px;
             font-size: 11px;
             color: #94a3b8;
         }
@@ -944,8 +944,8 @@
             const code = (icao || '').trim().toUpperCase();
             const ap = code ? airportsByIcao.get(code) : null;
             return {
-                code: ap?.iata_code || code || '—',
-                label: ap?.name || '',
+                code: ap?.iata_code || ap?.iata || code || '—',
+                label: ap?.city || ap?.name || '',
             };
         }
 
@@ -1380,9 +1380,22 @@
 
         async function fetchAirports() {
             try {
-                const resp = await fetch('/airports.json');
-                if (!resp.ok) throw new Error('Failed to load airports');
-                const airports = await resp.json();
+                const [brResp, intlResp] = await Promise.all([
+                    fetch('/airports.json'),
+                    fetch('/intl-airports.json').catch(() => null),
+                ]);
+
+                if (intlResp && intlResp.ok) {
+                    const intl = await intlResp.json();
+                    for (const [icao, info] of Object.entries(intl)) {
+                        if (!airportsByIcao.has(icao)) {
+                            airportsByIcao.set(icao.toUpperCase(), info);
+                        }
+                    }
+                }
+
+                if (!brResp.ok) throw new Error('Failed to load airports');
+                const airports = await brResp.json();
 
                 for (const ap of airports) {
                     if (ap.gps_code) {
