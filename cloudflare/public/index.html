@@ -232,6 +232,17 @@
             white-space: nowrap;
         }
 
+        .popup-route-tag--anac {
+            color: #06b6d4;
+        }
+
+        .popup-route-time {
+            margin-top: 4px;
+            font-size: 11px;
+            color: #64748b;
+            font-variant-numeric: tabular-nums;
+        }
+
         .popup-route-airline {
             font-size: 10px;
             font-weight: 600;
@@ -908,10 +919,16 @@
         }
 
         // -----------------------------------------------------------------------
-        // Route lookup (adsbdb) & Popup content builder
+        // Route lookup (ANAC SIROS -> adsbdb fallback) & Popup content builder
         // -----------------------------------------------------------------------
-        const routeCache = new Map();     // CALLSIGN -> flightroute | null
+        const routeCache = new Map();     // CALLSIGN -> normalized route | null
         const routeInFlight = new Map();  // CALLSIGN -> Promise
+        const airportsByIcao = new Map(); // ICAO -> airport object from /airports.json
+        const routeTimeFormatter = new Intl.DateTimeFormat(undefined, {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+        });
 
         function escapeHtml(value) {
             return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -923,16 +940,61 @@
             }[ch]));
         }
 
+        function formatSirosAirport(icao) {
+            const code = (icao || '').trim().toUpperCase();
+            const ap = code ? airportsByIcao.get(code) : null;
+            return {
+                code: ap?.iata_code || code || '—',
+                label: ap?.name || '',
+            };
+        }
+
+        function formatLocalHm(iso) {
+            if (!iso) return '';
+            const ms = Date.parse(iso);
+            return Number.isNaN(ms) ? '' : routeTimeFormatter.format(new Date(ms));
+        }
+
         function buildRouteHtml(callsignRaw) {
             const key = (callsignRaw || '').trim().toUpperCase();
             if (!key) return '';
 
             if (routeInFlight.has(key) && !routeCache.has(key)) {
-                return '<div class="popup-route-loading">Loading probable route…</div>';
+                return '<div class="popup-route-loading">Loading route…</div>';
             }
 
             const route = routeCache.get(key);
-            if (!route || (!route.origin && !route.destination)) return '';
+            if (!route) return '';
+
+            if (route.source === 'anac-siros') {
+                const orig = formatSirosAirport(route.origin_icao);
+                const dest = formatSirosAirport(route.dest_icao);
+                const labelsRow = (orig.label || dest.label)
+                    ? `<div class="popup-route-cities"><span>${escapeHtml(orig.label)}</span><span>${escapeHtml(dest.label)}</span></div>`
+                    : '';
+                const depHm = formatLocalHm(route.dep_utc);
+                const arrHm = formatLocalHm(route.arr_utc);
+                const timeRow = (depHm && arrHm)
+                    ? `<div class="popup-route-time">Scheduled ${escapeHtml(depHm)} → ${escapeHtml(arrHm)}</div>`
+                    : '';
+
+                return `
+        <div class="popup-route">
+            <div class="popup-route-header">
+                <span class="popup-route-tag popup-route-tag--anac">Scheduled · ANAC</span>
+                <span class="popup-route-airline">${escapeHtml(route.airline_icao || '')}</span>
+            </div>
+            <div class="popup-route-codes">
+                <span>${escapeHtml(orig.code)}</span>
+                <span class="popup-route-arrow" aria-hidden="true">→</span>
+                <span>${escapeHtml(dest.code)}</span>
+            </div>
+            ${labelsRow}
+            ${timeRow}
+        </div>`;
+            }
+
+            if (!route.origin && !route.destination) return '';
 
             const orig = route.origin || {};
             const dest = route.destination || {};
@@ -970,6 +1032,24 @@
             if (!promise) {
                 promise = (async () => {
                     try {
+                        // 1. Try ANAC SIROS schedule via Worker
+                        try {
+                            const sirosResp = await fetch(
+                                `/api/adsb/route?callsign=${encodeURIComponent(key)}`,
+                                { signal: AbortSignal.timeout(8000) }
+                            );
+                            if (sirosResp.ok) {
+                                const sirosData = await sirosResp.json();
+                                if (sirosData?.found && sirosData.route) {
+                                    routeCache.set(key, sirosData.route);
+                                    return;
+                                }
+                            }
+                        } catch (sirosErr) {
+                            console.warn('SIROS route lookup failed, falling back to adsbdb:', sirosErr);
+                        }
+
+                        // 2. Fallback to adsbdb
                         const resp = await fetch(
                             `https://api.adsbdb.com/v0/callsign/${encodeURIComponent(key)}`,
                             { signal: AbortSignal.timeout(5000) }
@@ -980,7 +1060,8 @@
                         }
                         if (!resp.ok) return;
                         const data = await resp.json();
-                        routeCache.set(key, data?.response?.flightroute || null);
+                        const flightroute = data?.response?.flightroute;
+                        routeCache.set(key, flightroute ? { source: 'adsbdb', ...flightroute } : null);
                     } catch (err) {
                         console.error('Route fetch error:', err);
                     } finally {
@@ -1304,6 +1385,9 @@
                 const airports = await resp.json();
 
                 for (const ap of airports) {
+                    if (ap.gps_code) {
+                        airportsByIcao.set(ap.gps_code.toUpperCase(), ap);
+                    }
                     if (!ap.lat || !ap.lon) continue;
 
                     L.circleMarker([ap.lat, ap.lon], {

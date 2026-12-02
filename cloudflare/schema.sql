@@ -40,3 +40,21 @@ CREATE TABLE IF NOT EXISTS aircraft_info (
   description  TEXT,               -- Full name, e.g. "Boeing 737-8K5"
   flag         TEXT                -- Optional: "10" = military, null = civilian
 );
+
+-- Scheduled flights synced from ANAC SIROS API
+CREATE TABLE IF NOT EXISTS scheduled_flights (
+  flight_date   TEXT NOT NULL,     -- YYYY-MM-DD (UTC reference date)
+  airline_icao  TEXT NOT NULL,     -- e.g. "GLO", "AZU", "TAM"
+  flight_num    TEXT NOT NULL,     -- normalized without leading zeros, e.g. "1000", "9"
+  leg           TEXT NOT NULL,     -- nr_etapa, e.g. "1"
+  origin_icao   TEXT NOT NULL,     -- e.g. "SBSP"
+  dest_icao     TEXT NOT NULL,     -- e.g. "SBRJ"
+  dep_utc       INTEGER NOT NULL,  -- scheduled departure epoch ms (UTC)
+  arr_utc       INTEGER NOT NULL,  -- scheduled arrival epoch ms (UTC)
+  equipment     TEXT,              -- e.g. "B738"
+  service_type  TEXT,              -- e.g. "REGULAR DE PASSAGEIROS DOMÉSTICA"
+  PRIMARY KEY (flight_date, airline_icao, flight_num, leg)
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_lookup ON scheduled_flights (airline_icao, flight_num, dep_utc);
+CREATE INDEX IF NOT EXISTS idx_scheduled_date ON scheduled_flights (flight_date);
