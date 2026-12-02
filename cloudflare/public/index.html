@@ -276,12 +276,32 @@
             margin-bottom: 8px;
         }
 
+        .popup-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
         .popup-callsign {
             font-size: 16px;
             font-weight: 700;
             color: #06b6d4;
-            margin-bottom: 8px;
             letter-spacing: 0.02em;
+        }
+
+        .popup-kind-badge {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #38bdf8;
+            background: rgba(56, 189, 248, 0.14);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            border-radius: 999px;
+            padding: 2px 7px;
+            white-space: nowrap;
         }
 
         .popup-row {
@@ -845,12 +865,38 @@
         }).addTo(map);
 
         // -----------------------------------------------------------------------
-        // Aircraft SVG icon (airplane silhouette)
+        // Aircraft SVG icons (airplane vs helicopter)
         // -----------------------------------------------------------------------
-        function createAircraftIcon(heading) {
-            const rotation = heading || 0;
+        const HELICOPTER_TYPES = new Set([
+            'R22', 'R44', 'R66',
+            'B06', 'B06T', 'B206', 'B212', 'B222', 'B230', 'B407', 'B412', 'B429', 'B430', 'B47G', 'B47J', 'B505', 'B525',
+            'AS32', 'AS3B', 'AS50', 'AS55', 'AS65',
+            'EC20', 'EC25', 'EC30', 'EC35', 'EC45', 'EC55', 'EC75',
+            'H125', 'H130', 'H135', 'H145', 'H160', 'H175', 'H215', 'H225',
+            'A109', 'A119', 'A139', 'A149', 'A169', 'A189',
+            'S55', 'S58', 'S61', 'S64', 'S70', 'S76', 'S92',
+            'H47', 'H53', 'H60', 'UH1', 'UH12', 'H269', 'H300', 'H369', 'H500',
+            'MD52', 'MD60', 'EXPL', 'EN28', 'EN48', 'G2CA', 'BK17', 'B105',
+            'ALO2', 'ALO3', 'LAMA', 'PUMA', 'GAZL', 'LYNX', 'CHIN',
+            'MI2', 'MI8', 'MI17', 'MI24', 'MI26', 'KA26', 'KA27', 'KA32', 'KA52',
+            'KMAX', 'UHEL', 'GYRO',
+        ]);
+        const HELICOPTER_DESC_RE = /\b(helicopter|rotorcraft|helibras)\b/i;
 
-            const svg = `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
+        function isHelicopter(ac) {
+            const typeCode = (ac?.type || '').trim().toUpperCase();
+            if (typeCode && HELICOPTER_TYPES.has(typeCode)) return true;
+            const desc = ac?.description || '';
+            return Boolean(desc && HELICOPTER_DESC_RE.test(desc));
+        }
+
+        function createAircraftIcon(ac) {
+            const rotation = ac?.heading || 0;
+            const heli = isHelicopter(ac);
+
+            const svg = heli
+                ? `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 0 24 24" width="24px"><g stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"><line x1="5" y1="3" x2="19" y2="17"/><line x1="19" y1="3" x2="5" y2="17"/></g><g fill="#38bdf8"><ellipse cx="12" cy="10" rx="2.4" ry="4.4"/><rect x="11.3" y="13.8" width="1.4" height="7.4" rx="0.7"/><rect x="9.4" y="19.6" width="5.2" height="1.4" rx="0.7"/></g></svg>`
+                : `<svg style="transform: rotate(${rotation}deg); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.9));" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#f8d65b"><path d="M280-80v-100l120-84v-144L80-280v-120l320-224v-176q0-33 23.5-56.5T480-880q33 0 56.5 23.5T560-800v176l320 224v120L560-408v144l120 84v100l-200-60-200 60Z"/></svg>`;
 
             return L.divIcon({
                 html: svg,
@@ -973,9 +1019,16 @@
                 : '';
             const routeBlock = buildRouteHtml(ac.callsign);
 
+            const kindBadge = isHelicopter(ac)
+                ? '<span class="popup-kind-badge">Helicopter</span>'
+                : '';
+
             return `
         <div class="popup-content">
-            <div class="popup-callsign">${callsign}</div>
+            <div class="popup-title-row">
+                <div class="popup-callsign">${callsign}</div>
+                ${kindBadge}
+            </div>
             ${regLine}
             ${typeLine}
             ${routeBlock}
@@ -1178,7 +1231,7 @@
                 if (ac.lat == null || ac.lon == null) continue;
 
                 seen.add(ac.icao);
-                const icon = createAircraftIcon(ac.heading);
+                const icon = createAircraftIcon(ac);
 
                 if (markers[ac.icao]) {
                     // Smoothly update position
