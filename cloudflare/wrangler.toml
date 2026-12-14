@@ -2,9 +2,6 @@ name = "igapo-xyz"
 main = "index.js"
 compatibility_date = "2024-12-01"
 
-[vars]
-API_KEY = "zecoelho"
-
 [[d1_databases]]
 binding = "DB"
 database_name = "igapo-adsb"
