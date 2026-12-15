@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import random
+import signal
 import socket
 import time
 from datetime import datetime, timezone
@@ -192,6 +193,39 @@ def coalesce_messages(messages: list[dict]) -> list[dict]:
 
 MAX_RETRIES = 5
 BASE_DELAY = 1.0  # seconds
+MAX_RETRY_DELAY = 60.0  # seconds
+
+
+class _ShutdownRequested(BaseException):
+    """Raised on SIGTERM to unwind the reader loop and flush cleanly."""
+
+
+def _parse_retry_after(header_value: Optional[str]) -> Optional[float]:
+    """Parse a numeric Retry-After header value in seconds, capped safely."""
+    if not header_value:
+        return None
+    try:
+        seconds = float(header_value.strip())
+    except ValueError:
+        return None
+    if seconds <= 0:
+        return None
+    return min(seconds, MAX_RETRY_DELAY)
+
+
+def validate_config(dry_run: bool) -> None:
+    """Validate runtime configuration before connecting to dump1090."""
+    if BATCH_SIZE < 1:
+        raise ValueError(f"BATCH_SIZE must be >= 1 (got {BATCH_SIZE})")
+    if BATCH_INTERVAL < 1:
+        raise ValueError(f"BATCH_INTERVAL must be >= 1 (got {BATCH_INTERVAL})")
+    if not dry_run:
+        if not WORKER_URL.startswith(("http://", "https://")):
+            raise ValueError(f"WORKER_URL must start with http:// or https:// (got {WORKER_URL!r})")
+        if not API_KEY or API_KEY == "change-me":
+            raise ValueError(
+                "API_KEY is not configured (set API_KEY in .env or environment, or use --dry-run)"
+            )
 
 
 def upload_batch(messages: list[dict], dry_run: bool = False) -> bool:
@@ -217,6 +251,7 @@ def upload_batch(messages: list[dict], dry_run: bool = False) -> bool:
     }
 
     for attempt in range(1, MAX_RETRIES + 1):
+        retry_after: Optional[float] = None
         try:
             resp = requests.post(WORKER_URL, json=payload, headers=headers, timeout=15)
             if resp.status_code == 200:
@@ -227,21 +262,38 @@ def upload_batch(messages: list[dict], dry_run: bool = False) -> bool:
                     data.get("inserted", "?"),
                 )
                 return True
-            else:
-                log.warning(
-                    "Upload failed (HTTP %d): %s — attempt %d/%d",
+
+            if 400 <= resp.status_code < 500 and resp.status_code != 429:
+                log.error(
+                    "Upload rejected (HTTP %d): %s — not retrying, dropping %d messages",
                     resp.status_code,
                     resp.text[:200],
-                    attempt,
-                    MAX_RETRIES,
+                    len(messages),
                 )
+                return False
+
+            if resp.status_code == 429:
+                retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+
+            log.warning(
+                "Upload failed (HTTP %d): %s — attempt %d/%d",
+                resp.status_code,
+                resp.text[:200],
+                attempt,
+                MAX_RETRIES,
+            )
         except requests.RequestException as exc:
             log.warning(
                 "Upload error: %s — attempt %d/%d", exc, attempt, MAX_RETRIES
             )
 
-        delay = BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 0.5)
-        time.sleep(delay)
+        if attempt < MAX_RETRIES:
+            delay = (
+                retry_after
+                if retry_after is not None
+                else min(BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 0.5), MAX_RETRY_DELAY)
+            )
+            time.sleep(delay)
 
     log.error("Failed to upload batch after %d attempts — dropping %d messages", MAX_RETRIES, len(messages))
     return False
@@ -263,6 +315,7 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
             with socket.create_connection((host, port), timeout=30) as sock:
                 sock.settimeout(BATCH_INTERVAL + 2)
                 buf = ""
+                reconnect_attempts = 0
                 log.info("Connected to dump1090")
 
                 while True:
@@ -310,15 +363,13 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
             )
             time.sleep(reconnect_delay)
             continue
-        except KeyboardInterrupt:
-            log.info("Interrupted — flushing remaining %d messages", len(batch))
+        except (KeyboardInterrupt, _ShutdownRequested):
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            log.info("Shutting down — flushing remaining %d messages", len(batch))
             if batch:
                 upload_batch(coalesce_messages(batch), dry_run=dry_run)
                 batch.clear()
             break
-
-        # Reset backoff on successful connection
-        reconnect_attempts = 0
 
 
 # ---------------------------------------------------------------------------
@@ -346,6 +397,18 @@ def main():
         help=f"dump1090 SBS port (default: {DUMP1090_PORT})",
     )
     args = parser.parse_args()
+
+    try:
+        validate_config(dry_run=args.dry_run)
+    except ValueError as exc:
+        log.error("Configuration error: %s", exc)
+        raise SystemExit(1)
+
+    def _handle_sigterm(signum, _frame):
+        log.info("Received %s — requesting graceful shutdown", signal.Signals(signum).name)
+        raise _ShutdownRequested()
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
 
     log.info("Igapó XYZ — ADS-B Reader")
     log.info("Worker URL: %s", WORKER_URL)
