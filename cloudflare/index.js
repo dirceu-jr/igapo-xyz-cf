@@ -31,7 +31,7 @@ app.onError((err, c) => {
     return err.getResponse();
   }
   console.error("Unhandled worker error:", err);
-  return c.json({ error: "Database error", detail: err.message }, 500);
+  return c.json({ error: "Internal server error" }, 500);
 });
 
 export default {
