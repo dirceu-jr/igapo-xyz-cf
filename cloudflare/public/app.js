@@ -663,8 +663,16 @@ function clearSelection({ closePopup = true } = {}) {
 
     if (prevIcao) {
         setSelectedMarkerVisual(prevIcao, false);
-        if (closePopup && markers[prevIcao]?.isPopupOpen()) {
-            markers[prevIcao].closePopup();
+        const marker = markers[prevIcao];
+        if (closePopup && marker?.isPopupOpen()) {
+            marker.closePopup();
+        }
+        const el = marker?.getElement();
+        if (el) {
+            if (document.activeElement === el) el.blur();
+            queueMicrotask(() => {
+                if (document.activeElement === el) el.blur();
+            });
         }
     }
 
