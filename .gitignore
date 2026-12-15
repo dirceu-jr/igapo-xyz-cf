@@ -2,3 +2,4 @@ node_modules
 .wrangler
 aircrafts.sql
 .env
+__pycache__
