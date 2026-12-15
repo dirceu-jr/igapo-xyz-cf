@@ -203,40 +203,53 @@ adsb.get("/history", async (c) => {
   let gapMinutes = parseInt(c.req.query("gap_minutes") || "0", 10);
   if (Number.isNaN(gapMinutes) || gapMinutes < 0) gapMinutes = 0;
 
-  const { results } = await c.env.DB.prepare(
-    `SELECT lat, lon, altitude, timestamp
-     FROM adsb_messages
-     WHERE icao = ?
-       AND timestamp >= datetime('now', ?)
-       AND lat IS NOT NULL AND lon IS NOT NULL
-     ORDER BY datetime(timestamp) ASC`
-  )
-    .bind(icao, `-${Math.abs(minutes)} minutes`)
-    .all();
+  const windowArg = `-${Math.abs(minutes)} minutes`;
+  let results;
 
-  // Normalize chronological ordering and window cutoff across mixed ISO ('T')
-  // and SQLite (' ') timestamps during format transitions.
-  const cutoffMs = Date.now() - Math.abs(minutes) * 60 * 1000;
-  const timed = results
-    .map((row) => ({ row, ms: parseUtcMs(row.timestamp) }))
-    .filter((entry) => !Number.isNaN(entry.ms) && entry.ms >= cutoffMs)
-    .sort((a, b) => a.ms - b.ms);
-
-  // When gap_minutes = 0 (default), return all points.
-  // Otherwise, filter to only the latest continuous trip.
-  let startIndex = 0;
   if (gapMinutes > 0) {
-    const GAP_THRESHOLD_MS = gapMinutes * 60 * 1000;
-    for (let i = 1; i < timed.length; i++) {
-      if (timed[i].ms - timed[i - 1].ms > GAP_THRESHOLD_MS) {
-        startIndex = i;
-      }
-    }
+    const gapSeconds = gapMinutes * 60;
+    ({ results } = await c.env.DB.prepare(
+      `WITH ordered AS (
+         SELECT lat, lon, altitude, timestamp,
+                CAST(strftime('%s', timestamp) AS INTEGER) AS ts,
+                LAG(CAST(strftime('%s', timestamp) AS INTEGER)) OVER (
+                  ORDER BY datetime(timestamp) ASC
+                ) AS prev_ts
+         FROM adsb_messages
+         WHERE icao = ?
+           AND timestamp >= datetime('now', ?)
+           AND datetime(timestamp) >= datetime('now', ?)
+           AND lat IS NOT NULL AND lon IS NOT NULL
+       ),
+       last_split AS (
+         SELECT COALESCE(MAX(ts), 0) AS start_ts
+         FROM ordered
+         WHERE prev_ts IS NOT NULL
+           AND (ts - prev_ts) > ?
+       )
+       SELECT lat, lon, altitude, timestamp
+       FROM ordered, last_split
+       WHERE ts >= start_ts
+       ORDER BY ts ASC`
+    )
+      .bind(icao, windowArg, windowArg, gapSeconds)
+      .all());
+  } else {
+    ({ results } = await c.env.DB.prepare(
+      `SELECT lat, lon, altitude, timestamp
+       FROM adsb_messages
+       WHERE icao = ?
+         AND timestamp >= datetime('now', ?)
+         AND datetime(timestamp) >= datetime('now', ?)
+         AND lat IS NOT NULL AND lon IS NOT NULL
+       ORDER BY datetime(timestamp) ASC`
+    )
+      .bind(icao, windowArg, windowArg)
+      .all());
   }
 
-  const history = timed.slice(startIndex).map((entry) => entry.row);
   c.header("Cache-Control", "public, max-age=5");
-  return c.json({ icao, count: history.length, history });
+  return c.json({ icao, count: results.length, history: results });
 });
 
 // ---------------------------------------------------------------------------

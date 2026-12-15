@@ -769,7 +769,7 @@ async function fetchHistory(icao) {
     if (!settings.showHistory) return;
 
     try {
-        const resp = await fetch(`/api/adsb/history?icao=${encodeURIComponent(icao)}&minutes=1440&gap_minutes=15`);
+        const resp = await fetch(`/api/adsb/history?icao=${encodeURIComponent(icao)}&minutes=240&gap_minutes=15`);
         if (!resp.ok) return;
         const data = await resp.json();
 
