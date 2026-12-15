@@ -209,26 +209,32 @@ adsb.get("/history", async (c) => {
      WHERE icao = ?
        AND timestamp >= datetime('now', ?)
        AND lat IS NOT NULL AND lon IS NOT NULL
-     ORDER BY timestamp ASC`
+     ORDER BY datetime(timestamp) ASC`
   )
     .bind(icao, `-${Math.abs(minutes)} minutes`)
     .all();
+
+  // Normalize chronological ordering and window cutoff across mixed ISO ('T')
+  // and SQLite (' ') timestamps during format transitions.
+  const cutoffMs = Date.now() - Math.abs(minutes) * 60 * 1000;
+  const timed = results
+    .map((row) => ({ row, ms: parseUtcMs(row.timestamp) }))
+    .filter((entry) => !Number.isNaN(entry.ms) && entry.ms >= cutoffMs)
+    .sort((a, b) => a.ms - b.ms);
 
   // When gap_minutes = 0 (default), return all points.
   // Otherwise, filter to only the latest continuous trip.
   let startIndex = 0;
   if (gapMinutes > 0) {
     const GAP_THRESHOLD_MS = gapMinutes * 60 * 1000;
-    for (let i = 1; i < results.length; i++) {
-      const prevTime = parseUtcMs(results[i - 1].timestamp);
-      const currTime = parseUtcMs(results[i].timestamp);
-      if (!Number.isNaN(prevTime) && !Number.isNaN(currTime) && currTime - prevTime > GAP_THRESHOLD_MS) {
+    for (let i = 1; i < timed.length; i++) {
+      if (timed[i].ms - timed[i - 1].ms > GAP_THRESHOLD_MS) {
         startIndex = i;
       }
     }
   }
 
-  const history = results.slice(startIndex);
+  const history = timed.slice(startIndex).map((entry) => entry.row);
   c.header("Cache-Control", "public, max-age=5");
   return c.json({ icao, count: history.length, history });
 });
@@ -294,7 +300,8 @@ adsb.get("/export", async (c) => {
             strftime('%Y-%m-%d %H:%M:%S', timestamp) AS timestamp
      FROM adsb_messages
      WHERE timestamp >= datetime('now', '-24 hours')
-     ORDER BY timestamp ASC`
+       AND datetime(timestamp) >= datetime('now', '-24 hours')
+     ORDER BY datetime(timestamp) ASC`
   ).all();
 
   const header = columns.join(",");

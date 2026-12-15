@@ -776,6 +776,7 @@ async function fetchHistory(icao) {
         if (selectedIcao !== icao || !settings.showHistory) return;
         if (!data.history || data.history.length < 2) return;
 
+        clearFlightPath();
         drawHistoryMerged(data.history);
     } catch (err) {
         console.error('History fetch error:', err);
