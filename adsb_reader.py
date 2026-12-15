@@ -228,7 +228,23 @@ def validate_config(dry_run: bool) -> None:
             )
 
 
-def upload_batch(messages: list[dict], dry_run: bool = False) -> bool:
+def create_http_session() -> requests.Session:
+    """Create a persistent HTTP session with keep-alive and auth headers."""
+    session = requests.Session()
+    session.headers.update(
+        {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {API_KEY}",
+        }
+    )
+    return session
+
+
+def upload_batch(
+    messages: list[dict],
+    dry_run: bool = False,
+    session: Optional[requests.Session] = None,
+) -> bool:
     """Send a batch of messages to the Cloudflare Worker.
 
     Returns True on success, False on failure.
@@ -244,59 +260,63 @@ def upload_batch(messages: list[dict], dry_run: bool = False) -> bool:
         )
         return True
 
+    owns_session = session is None
+    if owns_session:
+        session = create_http_session()
+
     payload = {"messages": messages}
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {API_KEY}",
-    }
 
-    for attempt in range(1, MAX_RETRIES + 1):
-        retry_after: Optional[float] = None
-        try:
-            resp = requests.post(WORKER_URL, json=payload, headers=headers, timeout=15)
-            if resp.status_code == 200:
-                data = resp.json()
-                log.info(
-                    "Uploaded %d messages (inserted: %s)",
-                    len(messages),
-                    data.get("inserted", "?"),
-                )
-                return True
+    try:
+        for attempt in range(1, MAX_RETRIES + 1):
+            retry_after: Optional[float] = None
+            try:
+                resp = session.post(WORKER_URL, json=payload, timeout=15)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    log.info(
+                        "Uploaded %d messages (inserted: %s)",
+                        len(messages),
+                        data.get("inserted", "?"),
+                    )
+                    return True
 
-            if 400 <= resp.status_code < 500 and resp.status_code != 429:
-                log.error(
-                    "Upload rejected (HTTP %d): %s — not retrying, dropping %d messages",
+                if 400 <= resp.status_code < 500 and resp.status_code != 429:
+                    log.error(
+                        "Upload rejected (HTTP %d): %s — not retrying, dropping %d messages",
+                        resp.status_code,
+                        resp.text[:200],
+                        len(messages),
+                    )
+                    return False
+
+                if resp.status_code == 429:
+                    retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+
+                log.warning(
+                    "Upload failed (HTTP %d): %s — attempt %d/%d",
                     resp.status_code,
                     resp.text[:200],
-                    len(messages),
+                    attempt,
+                    MAX_RETRIES,
                 )
-                return False
+            except requests.RequestException as exc:
+                log.warning(
+                    "Upload error: %s — attempt %d/%d", exc, attempt, MAX_RETRIES
+                )
 
-            if resp.status_code == 429:
-                retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+            if attempt < MAX_RETRIES:
+                delay = (
+                    retry_after
+                    if retry_after is not None
+                    else min(BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 0.5), MAX_RETRY_DELAY)
+                )
+                time.sleep(delay)
 
-            log.warning(
-                "Upload failed (HTTP %d): %s — attempt %d/%d",
-                resp.status_code,
-                resp.text[:200],
-                attempt,
-                MAX_RETRIES,
-            )
-        except requests.RequestException as exc:
-            log.warning(
-                "Upload error: %s — attempt %d/%d", exc, attempt, MAX_RETRIES
-            )
-
-        if attempt < MAX_RETRIES:
-            delay = (
-                retry_after
-                if retry_after is not None
-                else min(BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 0.5), MAX_RETRY_DELAY)
-            )
-            time.sleep(delay)
-
-    log.error("Failed to upload batch after %d attempts — dropping %d messages", MAX_RETRIES, len(messages))
-    return False
+        log.error("Failed to upload batch after %d attempts — dropping %d messages", MAX_RETRIES, len(messages))
+        return False
+    finally:
+        if owns_session:
+            session.close()
 
 
 # ---------------------------------------------------------------------------
@@ -308,68 +328,73 @@ def read_dump1090(host: str, port: int, dry_run: bool = False):
     batch: list[dict] = []
     last_flush = time.monotonic()
     reconnect_attempts = 0
+    session = None if dry_run else create_http_session()
 
-    while True:
-        try:
-            log.info("Connecting to dump1090 at %s:%d…", host, port)
-            with socket.create_connection((host, port), timeout=30) as sock:
-                sock.settimeout(BATCH_INTERVAL + 2)
-                buf = ""
-                reconnect_attempts = 0
-                log.info("Connected to dump1090")
+    try:
+        while True:
+            try:
+                log.info("Connecting to dump1090 at %s:%d…", host, port)
+                with socket.create_connection((host, port), timeout=30) as sock:
+                    sock.settimeout(BATCH_INTERVAL + 2)
+                    buf = ""
+                    reconnect_attempts = 0
+                    log.info("Connected to dump1090")
 
-                while True:
-                    try:
-                        data = sock.recv(4096)
-                    except socket.timeout:
-                        # No data within timeout — flush whatever we have
-                        if batch:
-                            upload_batch(coalesce_messages(batch), dry_run=dry_run)
+                    while True:
+                        try:
+                            data = sock.recv(4096)
+                        except socket.timeout:
+                            # No data within timeout — flush whatever we have
+                            if batch:
+                                upload_batch(coalesce_messages(batch), dry_run=dry_run, session=session)
+                                batch.clear()
+                                last_flush = time.monotonic()
+                            continue
+
+                        if not data:
+                            log.warning("dump1090 connection closed")
+                            break
+
+                        buf += data.decode("ascii", errors="replace")
+                        while "\n" in buf:
+                            line, buf = buf.split("\n", 1)
+                            msg = parse_sbs_line(line)
+                            if msg:
+                                batch.append(msg)
+
+                        # Coalesce before checking size threshold so fragmented SBS
+                        # lines for the same aircraft don't trigger premature flushes.
+                        if len(batch) >= BATCH_SIZE:
+                            batch = coalesce_messages(batch)
+
+                        # Flush batch by size or time
+                        now = time.monotonic()
+                        if len(batch) >= BATCH_SIZE or (
+                            batch and now - last_flush >= BATCH_INTERVAL
+                        ):
+                            upload_batch(coalesce_messages(batch), dry_run=dry_run, session=session)
                             batch.clear()
-                            last_flush = time.monotonic()
-                        continue
+                            last_flush = now
 
-                    if not data:
-                        log.warning("dump1090 connection closed")
-                        break
-
-                    buf += data.decode("ascii", errors="replace")
-                    while "\n" in buf:
-                        line, buf = buf.split("\n", 1)
-                        msg = parse_sbs_line(line)
-                        if msg:
-                            batch.append(msg)
-
-                    # Coalesce before checking size threshold so fragmented SBS
-                    # lines for the same aircraft don't trigger premature flushes.
-                    if len(batch) >= BATCH_SIZE:
-                        batch = coalesce_messages(batch)
-
-                    # Flush batch by size or time
-                    now = time.monotonic()
-                    if len(batch) >= BATCH_SIZE or (
-                        batch and now - last_flush >= BATCH_INTERVAL
-                    ):
-                        upload_batch(coalesce_messages(batch), dry_run=dry_run)
-                        batch.clear()
-                        last_flush = now
-
-        except (ConnectionRefusedError, OSError) as exc:
-            reconnect_delay = min(BASE_DELAY * (2 ** reconnect_attempts) + random.uniform(0, 1), 60)
-            reconnect_attempts += 1
-            log.warning(
-                "Connection to dump1090 failed: %s — retrying in %.0fs",
-                exc, reconnect_delay,
-            )
-            time.sleep(reconnect_delay)
-            continue
-        except (KeyboardInterrupt, _ShutdownRequested):
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            log.info("Shutting down — flushing remaining %d messages", len(batch))
-            if batch:
-                upload_batch(coalesce_messages(batch), dry_run=dry_run)
-                batch.clear()
-            break
+            except (ConnectionRefusedError, OSError) as exc:
+                reconnect_delay = min(BASE_DELAY * (2 ** reconnect_attempts) + random.uniform(0, 1), 60)
+                reconnect_attempts += 1
+                log.warning(
+                    "Connection to dump1090 failed: %s — retrying in %.0fs",
+                    exc, reconnect_delay,
+                )
+                time.sleep(reconnect_delay)
+                continue
+            except (KeyboardInterrupt, _ShutdownRequested):
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                log.info("Shutting down — flushing remaining %d messages", len(batch))
+                if batch:
+                    upload_batch(coalesce_messages(batch), dry_run=dry_run, session=session)
+                    batch.clear()
+                break
+    finally:
+        if session is not None:
+            session.close()
 
 
 # ---------------------------------------------------------------------------
