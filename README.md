@@ -202,6 +202,7 @@ python3 export_airports.py
 - [x] Review `timestamp` / `received_at`
 - [x] Public API / map for airplane history (by ICAO)
 - [ ] Mind multiple receivers in the same area and `aircraft_latest`
+- [ ] Hono (https://hono.dev);
 - [ ] JSON / gRPC
 - [ ] Flight plan (ANAC SIROS API)
 - [ ] ClickHouse
