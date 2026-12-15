@@ -1,10 +1,8 @@
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import {
-  formatUtcRefIso,
   parseCallsign,
   pickActiveLeg,
-  syncSirosForDate,
   syncSirosWindow,
 } from "../services/siros.js";
 
@@ -250,37 +248,15 @@ adsb.get("/route", async (c) => {
     return c.json({ found: false, callsign: callsignRaw });
   }
 
-  const queryScheduled = () =>
-    c.env.DB.prepare(
-      `SELECT flight_date, airline_icao, flight_num, leg, origin_icao, dest_icao,
-              dep_utc, arr_utc, equipment, service_type
-       FROM scheduled_flights
-       WHERE airline_icao = ? AND flight_num = ?
-       ORDER BY dep_utc ASC`
-    )
-      .bind(parsed.airline, parsed.flightNum)
-      .all();
-
-  let { results } = await queryScheduled();
-
-  // Lazy-hydrate today's schedule on first click if table is empty for today
-  if (results.length === 0) {
-    const todayIso = formatUtcRefIso(new Date());
-    const hasToday = await c.env.DB.prepare(
-      "SELECT 1 FROM scheduled_flights WHERE flight_date = ? LIMIT 1"
-    )
-      .bind(todayIso)
-      .first();
-
-    if (!hasToday) {
-      try {
-        await syncSirosForDate(c.env, new Date());
-        ({ results } = await queryScheduled());
-      } catch (syncErr) {
-        console.error("Lazy SIROS sync failed:", syncErr);
-      }
-    }
-  }
+  const { results } = await c.env.DB.prepare(
+    `SELECT flight_date, airline_icao, flight_num, leg, origin_icao, dest_icao,
+            dep_utc, arr_utc, equipment, service_type
+     FROM scheduled_flights
+     WHERE airline_icao = ? AND flight_num = ?
+     ORDER BY dep_utc ASC`
+  )
+    .bind(parsed.airline, parsed.flightNum)
+    .all();
 
   const leg = pickActiveLeg(results, Date.now());
   if (!leg) {
